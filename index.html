@@ -466,6 +466,27 @@ a{color:var(--primary);}
 @media(max-width:760px){.qs-fab{bottom:calc(77px + env(safe-area-inset-bottom));right:14px}.app-shell .main,.acc-main{padding-bottom:94px!important}}
 @media(min-width:761px){.qs-fab{bottom:24px;right:24px}}
 @media print{#quick-scan-root{display:none!important}}
+
+/* Book distribution: eligibility and handover are independent from payments. */
+.book-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px;}
+.book-metric{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:13px;}
+.book-metric strong{display:block;font-size:23px;color:var(--ink);}
+.book-metric span{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-soft);font-weight:700;}
+.book-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border);}
+.book-line:last-child{border-bottom:none;}
+.book-person{min-width:0;flex:1;}
+.book-person b{display:block;overflow-wrap:anywhere;}
+.book-person small{font-size:12px;color:var(--ink-soft);overflow-wrap:anywhere;}
+.book-filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px;}
+.book-filters .search-input{min-width:170px;}
+.book-eligible-list{max-height:min(50vh,480px);overflow:auto;border:1px solid var(--border);border-radius:10px;margin-top:12px;}
+.book-check-row{display:flex;gap:11px;align-items:center;padding:11px 13px;border-bottom:1px solid var(--border);cursor:pointer;}
+.book-check-row:last-child{border-bottom:none;}
+.book-check-row input{width:18px;height:18px;flex:0 0 auto;}
+.book-status{display:inline-block;border-radius:20px;padding:4px 9px;font-size:11px;font-weight:700;white-space:nowrap;}
+.book-status.eligible{color:#8C5A00;background:#FFF4D6;}
+.book-status.given{color:#0C7E59;background:#E0F8EC;}
+@media(max-width:580px){.book-line{align-items:flex-start;flex-wrap:wrap}.book-metrics{gap:6px}.book-metric{padding:9px}.book-metric strong{font-size:19px}}
 </style>
 </head>
 <body>
@@ -475,23 +496,12 @@ a{color:var(--primary);}
 <div id="quick-scan-root"></div>
 
 <script>
-/* ============================================================
-   SUPABASE CONNECTION — fill these in once and re-upload the file.
-   When both are filled in, EVERY browser/device that opens this
-   file connects immediately — no setup screen, nothing to re-enter.
-   Find these in Supabase: Project Settings → API.
-   Leave both as '' to use the in-app setup screen instead
-   (which remembers the connection per-browser via localStorage).
-   ============================================================ */
 
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
 const ID_CARD_DEFAULT_ADDRESS = 'Hasadih (Masaurhi) Patna';
 
-/* ============================================================
-   STATE
-   ============================================================ */
 let state = {
   view:'loading', sbUrl:null, sbAnonKey:null, user:null,
   students:[], accounts:[], activity:[], leaves:[], batches:[],
@@ -505,7 +515,7 @@ let state = {
   loginRequests:[], myLoginRequestId:null,
   attDate:null, attListView:false, attListSearch:'',
   openAssignmentId:null, openAssignmentName:null,
-  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:''
+  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false
 };
 let session = null;
 let html5QrCode = null;
@@ -825,7 +835,7 @@ function setSelectedBatch(id){
   if(id && !allowed.some(b=>b.id===id)){ toast('Batch not available for this account.','error'); return; }
   if(!id && state.user.role!=='admin' && state.user.role!=='accountant') return;
   if(state.scanning) stopCamera();
-  state.selectedBatchId=id||'';
+  state.selectedBatchId=id||'';resetBookView();
   state.scanning=false;state.openAssignmentId=null;state.openAssignmentName=null;
   state.search='';state._assignmentRecords=null;state._attendanceList=null;
   state._roster=null;state._myPayments=null;state._allPayments=null;
@@ -902,7 +912,7 @@ function activityLabel(t){
   return map[t]||t;
 }
 function capitalizeTab(t){
-  const map={ dashboard:'Dashboard', students:'Students', leaves:'Leaves', transactions:'Transactions', staff:'Staff', assignments:'Assignments', attendance:'Attendance',
+  const map={ dashboard:'Dashboard', students:'Students', leaves:'Leaves', transactions:'Transactions', staff:'Staff', assignments:'Assignments', books:'Book Distribution', attendance:'Attendance',
     requests:'Login Requests', devices:'Devices', activity:'Activity Log', scan:'Scan', myactivity:'My Activity', gate:'Gate', roster:'Leave Roster' };
   return map[t]||t;
 }
@@ -1213,7 +1223,7 @@ function purgeLocalStudentData(){
   Object.keys(photoUrlCache).forEach(k=>delete photoUrlCache[k]);
   Object.keys(photoFetchInFlight).forEach(k=>delete photoFetchInFlight[k]);
   Object.keys(printablePhotoCache).forEach(k=>delete printablePhotoCache[k]);
-  state.students=[];state.batchMemberships=[];state.staffBatchAccess=[];
+  state.bookCampaigns=null;resetBookView();state.students=[];state.batchMemberships=[];state.staffBatchAccess=[];
   state.leaves=[];state.activity=[];state.accounts=[];state.batches=[];
   state.loginRequests=[];state.assignmentCounts={};state.selectedBatchId='';
   state._allPayments=null;state._myPayments=null;state._attendanceList=null;
@@ -1465,6 +1475,7 @@ function renderAdminShell(){
       <button class="nav-item ${state.adminTab==='leaves'?'active':''}" onclick="setAdminTab('leaves')">Leaves</button>
       <button class="nav-item ${state.adminTab==='attendance'?'active':''}" onclick="setAdminTab('attendance')">Attendance</button>
       <button class="nav-item ${state.adminTab==='assignments'?'active':''}" onclick="setAdminTab('assignments')">Assignments</button>
+      <button class="nav-item ${state.adminTab==='books'?'active':''}" onclick="setAdminTab('books')">Book Distribution</button>
       <button class="nav-item ${state.adminTab==='transactions'?'active':''}" onclick="setAdminTab('transactions')">Transactions</button>
       <button class="nav-item ${state.adminTab==='staff'?'active':''}" onclick="setAdminTab('staff')">Staff</button>
       <button class="nav-item ${state.adminTab==='requests'?'active':''}" onclick="setAdminTab('requests')">Requests ${pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''}</button>
@@ -1479,6 +1490,7 @@ function renderAdminShell(){
            state.adminTab==='leaves'?renderLeavesTab():
            state.adminTab==='attendance'?renderAttendanceTab():
            state.adminTab==='assignments'?renderAssignmentsTab():
+           state.adminTab==='books'?renderBooksTab():
            state.adminTab==='transactions'?renderTransactionsTab():
            state.adminTab==='staff'?renderStaffTab():
            state.adminTab==='requests'?renderRequestsTab():
@@ -1491,9 +1503,11 @@ function renderAdminShell(){
 function setAdminTab(tab){
   if (state.adminTab==='attendance' && state.scanning) stopCamera();
   state.adminTab=tab; state.search=''; state.scanning=false;
+  if(tab!=='books')resetBookView();
   update();
   if (tab==='leaves') loadLeaves().then(update);
   if (tab==='students') loadAssignments().then(update);
+  if (tab==='books') loadBookCampaigns().then(update);
   if (tab==='requests') loadLoginRequests().then(update);
   if (tab==='devices') loadStaffDevices().then(update);
   if (tab==='attendance'){ if (!state.attDate) state.attDate = localDateStr(); loadAttendanceForDate(state.attDate).then(list=>{ state._attendanceList=list; update(); }); }
@@ -1526,6 +1540,7 @@ function setViewerTab(tab){
   state.viewerTab=tab; state.search='';
   update();
   if (tab==='students') loadAssignments().then(update);
+  if (tab==='books') loadBookCampaigns().then(update);
   if (tab==='leaves') loadLeaves().then(update);
 }
 
@@ -3589,6 +3604,176 @@ async function markAttendance(code, sessionKey){
   }
 }
 
+
+/* ============================================================
+   BOOK DISTRIBUTION — independently track eligibility and handover.
+   All mutations go through permission-enforcing Supabase RPC functions.
+   ============================================================ */
+function canManageBooks(){return !!(state.user&&(state.user.role==='admin'||canDo('manage_books')));}
+async function loadBookCampaigns(){
+  if(!canManageBooks())return;
+  try{
+    state.bookCampaigns=await sbRpc('vga_book_list',{});
+  }catch(e){state.bookCampaigns=[];toast('Book distribution unavailable: '+e.message,'error');}
+}
+function resetBookView(){state.bookOpenId=null;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';}
+async function openBookCampaign(id){
+  if(!canManageBooks())return;
+  state.bookOpenId=id;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';update();
+  try{
+    const rows=await sbRpc('vga_book_recipients',{p_distribution_id:id});
+    if(state.bookOpenId===id){state.bookRecipients=rows||[];update();}
+  }catch(e){if(state.bookOpenId===id){state.bookRecipients=[];toast('Could not load book records: '+e.message,'error');update();}}
+}
+function bookCampaignById(id){return (state.bookCampaigns||[]).find(b=>b.id===id);}
+function bookAllowedStudent(s,b){
+  if(!s||s.archived||!canManageBooks())return false;
+  const batchIds=memberBatchIds(s);
+  if(state.user.role!=='admin'&&!batchIds.some(id=>userBatchIds().includes(id)))return false;
+  return !b?.batch_id||batchIds.includes(b.batch_id);
+}
+function renderBooksTab(){
+  if(!canManageBooks())return '<div class="card"><p class="empty-hint">Access denied.</p></div>';
+  if(state.bookOpenId)return renderBookDetail();
+  if(state.bookCampaigns===null){void loadBookCampaigns().then(update);return '<div class="card"><p class="empty-hint">Loading book distributions…</p></div>';}
+  const list=(state.bookCampaigns||[]).filter(b=>!state.selectedBatchId||!b.batch_id||b.batch_id===state.selectedBatchId);
+  return `<div class="toolbar"><h2 style="margin:0">Book Distribution</h2><div class="toolbar-actions">
+    <button class="btn btn-secondary" onclick="loadBookCampaigns().then(update)">Refresh</button>
+    <button class="btn btn-primary" onclick="openNewBookModal()">+ New Book</button>
+  </div></div>
+  <div class="student-grid">${list.map(b=>`<div class="student-card" onclick="openBookCampaign('${escAttr(b.id)}')">
+    <div class="sc-name">${esc(b.title)}</div><div class="muted">${b.batch_id?esc(batchName(b.batch_id)):'All permitted batches'}</div>
+    <div class="book-metrics" style="margin:8px 0 0">
+      <div class="book-metric"><strong>${Number(b.eligible_count)||0}</strong><span>Eligible</span></div>
+      <div class="book-metric"><strong>${Number(b.given_count)||0}</strong><span>Given</span></div>
+      <div class="book-metric"><strong>${Math.max(0,(Number(b.eligible_count)||0)-(Number(b.given_count)||0))}</strong><span>Pending</span></div>
+    </div><div class="muted">${fmtTime(b.created_at)}</div>
+  </div>`).join('')||'<div class="card"><p class="empty-hint">No book distributions in this batch.</p></div>'}</div>`;
+}
+function renderBookDetail(){
+  const book=bookCampaignById(state.bookOpenId);
+  if(!book)return `<div class="card"><p class="empty-hint">Book not found. <button class="link-btn" onclick="resetBookView();update()">Back</button></p></div>`;
+  const recipients=state.bookRecipients;
+  const q=(state.bookSearch||'').trim().toLowerCase();
+  const filtered=(recipients||[]).filter(r=>(state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+  const given=(recipients||[]).filter(r=>!!r.given_at).length;
+  const eligible=(recipients||[]).length;
+  return `<div class="toolbar"><button class="btn btn-ghost" onclick="resetBookView();update()">← All books</button>
+    <button class="btn btn-secondary" onclick="openBookCampaign('${escAttr(book.id)}')">Refresh</button></div>
+  <h2>${esc(book.title)}</h2><p class="muted">${book.batch_id?esc(batchName(book.batch_id)):'All permitted batches'}</p>
+  <div class="book-metrics"><div class="book-metric"><strong>${eligible}</strong><span>Eligible</span></div><div class="book-metric"><strong>${given}</strong><span>Given</span></div><div class="book-metric"><strong>${eligible-given}</strong><span>Pending</span></div></div>
+  <div class="toolbar"><button class="btn btn-primary" onclick="openBookEligibilityModal('${escAttr(book.id)}')">+ Select Eligible Students</button></div>
+  <div class="card" style="margin-bottom:14px"><div class="book-filters">
+    <input class="search-input" type="search" id="book-recipient-search" placeholder="Search name, roll or room" value="${esc(state.bookSearch||'')}" oninput="state.bookSearch=this.value;update()" />
+    <select class="select-sm" onchange="state.bookStatus=this.value;update()"><option value="all" ${state.bookStatus==='all'?'selected':''}>All students</option><option value="pending" ${state.bookStatus==='pending'?'selected':''}>Pending</option><option value="given" ${state.bookStatus==='given'?'selected':''}>Given</option></select>
+  </div>
+  <div class="manual-row"><input class="manual-input mono" id="book-give-roll" placeholder="Eligible student's roll number" onkeydown="if(event.key==='Enter')markBookGivenByRoll()" />
+    <button class="btn btn-secondary" onclick="markBookGivenByRoll()">Mark Book Given</button></div></div>
+  <div class="card no-pad">${recipients===null?'<p class="empty-hint">Loading…</p>':filtered.length?filtered.map(r=>`<div class="book-line">
+    <div class="book-person"><b>${esc(r.name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small>Room ${esc(r.room||'—')}${r.given_at?' · Given '+fmtTime(r.given_at):''}${r.given_by_name?' · By '+esc(r.given_by_name):''}</small></div>
+    <span class="book-status ${r.given_at?'given':'eligible'}">${r.given_at?'Book Given':'Eligible · Pending'}</span>
+    ${r.given_at?'':`<button class="btn btn-primary btn-sm" onclick="markBookGiven('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>Mark Given</button>`}
+    ${r.given_at?'':`<button class="icon-btn icon-danger" title="Remove eligibility" onclick="removeBookEligibility('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>✕</button>`}
+  </div>`).join(''):'<p class="empty-hint">No students match this filter.</p>'}</div>`;
+}
+function openNewBookModal(){if(!canManageBooks())return;state.modal={type:'newBook'};update();}
+function newBookModalHTML(){
+  const choices=availableBatches();
+  return `<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal">
+    <h3>Create book distribution</h3><div class="form-grid">
+      <label>Book / Set name<input maxlength="150" id="book-title" placeholder="e.g. NCERT History Book" /></label>
+      <label>Target batch<select id="book-batch"><option value="">All permitted batches</option>${choices.map(b=>`<option value="${esc(b.id)}" ${b.id===state.selectedBatchId?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
+    </div><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="book-create-btn" onclick="createBookDistribution()">Create</button></div>
+  </div></div>`;
+}
+async function createBookDistribution(){
+  if(!canManageBooks())return;
+  const title=(document.getElementById('book-title')?.value||'').trim();
+  const target=document.getElementById('book-batch')?.value||null;
+  if(!title){toast('Enter a book name.','error');return;}
+  const btn=document.getElementById('book-create-btn');if(btn)btn.disabled=true;
+  try{
+    const id=await sbRpc('vga_book_create',{p_title:title,p_batch_id:target});
+    closeModal();await loadBookCampaigns();await openBookCampaign(id);toast('Book distribution created.','success');
+  }catch(e){toast(e.message,'error');if(btn)btn.disabled=false;}
+}
+function openBookEligibilityModal(id){
+  const book=bookCampaignById(id);if(!book||!canManageBooks())return;
+  state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[]};update();
+}
+function bookEligibilityModalHTML(m){
+  const book=bookCampaignById(m.bookId);if(!book)return '';
+  const existing=new Set((state.bookRecipients||[]).map(x=>x.student_id));
+  const q=(m.query||'').trim().toLowerCase();
+  const candidates=state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id))
+    .filter(s=>!q||[s.name,s.roll_no,s.room].some(v=>String(v||'').toLowerCase().includes(q)))
+    .sort((a,b)=>a.name.localeCompare(b.name));
+  const chosen=new Set(m.selectedIds||[]);
+  return `<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal modal-lg">
+    <h3>Select eligible students</h3><p class="muted">${esc(book.title)} · ${chosen.size} selected</p>
+    <input id="book-eligibility-search" type="search" class="search-input" style="width:100%" placeholder="Search name, roll or room" value="${esc(m.query||'')}" oninput="setBookEligibilitySearch(this.value)" />
+    <div class="book-filters" style="margin:10px 0 0"><button class="link-btn" onclick="selectBookEligibleShown(true)">Select all shown (${candidates.length})</button><button class="link-btn" onclick="selectBookEligibleShown(false)">Clear shown</button></div>
+    <div class="book-eligible-list">${candidates.length?candidates.map(s=>`<label class="book-check-row">
+      <input type="checkbox" ${chosen.has(s.id)?'checked':''} onchange="toggleBookEligibility('${escAttr(s.id)}',this.checked)" />
+      <span class="book-person"><b>${esc(s.name)}</b><small>${esc(s.roll_no)} · Room ${esc(s.room||'—')} · ${esc(studentBatchLabels(s))}</small></span>
+    </label>`).join(''):'<p class="empty-hint">No available students.</p>'}</div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="book-eligible-save" ${chosen.size?'':'disabled'} onclick="saveBookEligibleStudents()">Mark ${chosen.size} Eligible</button></div>
+  </div></div>`;
+}
+function setBookEligibilitySearch(query){if(state.modal?.type!=='bookEligibility')return;state.modal.query=query;update();}
+function selectBookEligibleShown(checked){
+  const m=state.modal;if(m?.type!=='bookEligibility')return;
+  const book=bookCampaignById(m.bookId);if(!book)return;
+  const existing=new Set((state.bookRecipients||[]).map(x=>x.student_id));
+  const q=(m.query||'').trim().toLowerCase();
+  const visible=state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id))
+    .filter(s=>!q||[s.name,s.roll_no,s.room].some(v=>String(v||'').toLowerCase().includes(q)));
+  const ids=new Set(m.selectedIds||[]);
+  for(const st of visible){if(checked)ids.add(st.id);else ids.delete(st.id);}
+  m.selectedIds=[...ids];update();
+}
+function toggleBookEligibility(studentId,checked){
+  const m=state.modal;if(m?.type!=='bookEligibility')return;
+  const ids=new Set(m.selectedIds||[]);if(checked)ids.add(studentId);else ids.delete(studentId);
+  m.selectedIds=[...ids];const btn=document.getElementById('book-eligible-save');if(btn){btn.disabled=!ids.size;btn.textContent=`Mark ${ids.size} Eligible`;}
+}
+async function saveBookEligibleStudents(){
+  if(!canManageBooks())return;
+  const m=state.modal;if(m?.type!=='bookEligibility'||!m.selectedIds?.length)return;
+  const btn=document.getElementById('book-eligible-save');if(btn)btn.disabled=true;
+  try{
+    const count=await sbRpc('vga_book_add_eligible',{p_distribution_id:m.bookId,p_student_ids:m.selectedIds});
+    closeModal();await Promise.all([openBookCampaign(m.bookId),loadBookCampaigns()]);
+    toast(`${Number(count)||0} student(s) marked eligible.`,'success');
+  }catch(e){toast(e.message,'error');if(btn)btn.disabled=false;}
+}
+async function markBookGiven(studentId){
+  if(!canManageBooks()||state.bookBusy||!state.bookOpenId)return;
+  const id=state.bookOpenId;state.bookBusy=true;
+  try{
+    await sbRpc('vga_book_give',{p_distribution_id:id,p_student_id:studentId});
+    await Promise.all([openBookCampaign(id),loadBookCampaigns()]);toast('Book marked as given.','success');
+    return true;
+  }catch(e){toast(e.message,'error');return false;}finally{state.bookBusy=false;if(state.bookOpenId===id)update();}
+}
+function markBookGivenByRoll(){
+  const roll=(document.getElementById('book-give-roll')?.value||'').trim().toLowerCase();
+  if(!roll){toast('Enter a roll number.','error');return;}
+  const r=(state.bookRecipients||[]).find(x=>String(x.roll_no||'').toLowerCase()===roll);
+  if(!r){toast('Student is not on this book eligibility list.','error');return;}
+  if(r.given_at){toast('Book already marked given.','error');return;}
+  void markBookGiven(r.student_id);
+}
+function removeBookEligibility(studentId){
+  if(!canManageBooks())return;
+  const id=state.bookOpenId;
+  confirmAction('Remove this student from the eligibility list?',async()=>{
+    try{await sbRpc('vga_book_remove_eligible',{p_distribution_id:id,p_student_id:studentId});
+      await Promise.all([openBookCampaign(id),loadBookCampaigns()]);toast('Eligibility removed.','success');}
+    catch(e){toast(e.message,'error');}
+  });
+}
+
 /* ============================================================
    TRANSACTIONS TAB (admin sees all; recorded_by_name is denormalized)
    ============================================================ */
@@ -3604,10 +3789,13 @@ function renderTransactionsTab(){
   const isAdmin = state.user?.role==='admin';
   const byView = state._allPayments.filter(p=> isRecycle ? p.archived : !p.archived);
   const rolls=visibleRolls();
-  const filtered = filterByDate(byView.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.txnDateFrom, state.txnDateTo, 'created_at');
+  const q=(state.txnSearch||'').trim().toLowerCase();
+  const filtered = filterByDate(byView.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.txnDateFrom, state.txnDateTo, 'created_at')
+    .filter(p=>!q||[p.txn_ref,p.transaction_uid,p.bank_name,p.note,p.payment_method,p.recorded_by_name,p.amount,p.students?.name,p.students?.roll_no].some(v=>String(v??'').toLowerCase().includes(q)));
   const total = filtered.reduce((s,p)=>s+(p.amount||0),0);
   const cappedWarning = state._allPayments.length>=1000 ? `<p class="muted" style="color:var(--amber);">⚠ Showing the most recent 1000 matching transactions — narrow the date range above to see everything in a busy period.</p>` : '';
   return `${cappedWarning}<div class="toolbar">
+    <input id="txn-search" class="search-input" type="search" placeholder="Search roll, student, receipt ID, UTR or amount" value="${esc(state.txnSearch||'')}" oninput="state.txnSearch=this.value;update()" />
     <div class="manual-row">
       <input type="date" class="date-input" id="txn-from" value="${state.txnDateFrom||''}" onchange="setTxnDateFilter(this.value, document.getElementById('txn-to').value)" />
       <input type="date" class="date-input" id="txn-to" value="${state.txnDateTo||''}" onchange="setTxnDateFilter(document.getElementById('txn-from').value, this.value)" />
@@ -4120,6 +4308,7 @@ function renderAccountRow(a){
       <label><input type="checkbox" ${perms.view_recycle_bin?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_recycle_bin',this.checked)" /> View recycle bin</label>
       <label><input type="checkbox" ${perms.edit_student?'checked':''} onchange="updatePermission('${escAttr(a.id)}','edit_student',this.checked)" /> Edit student details</label>
       <label><input type="checkbox" ${perms.manage_assignments?'checked':''} onchange="updatePermission('${escAttr(a.id)}','manage_assignments',this.checked)" /> Manage assignments</label>
+      <label><input type="checkbox" ${perms.manage_books?'checked':''} onchange="updatePermission('${escAttr(a.id)}','manage_books',this.checked)" /> Book distribution</label>
     </div>` : '<span class="muted">—</span>'}</td>
     <td data-label="Batch access">${a.role==='admin'?'<span class="muted">All batches</span>':`<button class="icon-btn" onclick="openStaffBatches('${escAttr(a.id)}')">Manage (${state.staffBatchAccess.filter(x=>x.user_id===a.id).length})</button>`}</td>
     <td data-label="Status">${a.active!==false? '<span class="text-paid">Active</span>' : '<span class="text-due">Disabled</span>'}</td>
@@ -4272,6 +4461,7 @@ function renderAccountantShell(){
       <button class="tab-btn ${state.accTab==='scan'?'active':''}" onclick="setAccTab('scan')">Scan</button>
       ${canDo('take_attendance')?`<button class="tab-btn ${state.accTab==='attendance'?'active':''}" onclick="setAccTab('attendance')">Attendance</button>`:''}
       ${canDo('manage_assignments')? `<button class="tab-btn ${state.accTab==='assignments'?'active':''}" onclick="setAccTab('assignments')">Assignments</button>` : ''}
+      ${canDo('manage_books')? `<button class="tab-btn ${state.accTab==='books'?'active':''}" onclick="setAccTab('books')">Books</button>` : ''}
       <button class="tab-btn ${state.accTab==='students'?'active':''}" onclick="setAccTab('students')">Students</button>
       <button class="tab-btn ${state.accTab==='leaves'?'active':''}" onclick="setAccTab('leaves')">Leaves</button>
       <button class="tab-btn ${state.accTab==='myactivity'?'active':''}" onclick="setAccTab('myactivity')">My activity</button>
@@ -4280,6 +4470,7 @@ function renderAccountantShell(){
       state.accTab==='scan'?renderScanTab():
       state.accTab==='attendance'?renderAttendanceTab():
       state.accTab==='assignments'?renderAssignmentsTab():
+      state.accTab==='books'?renderBooksTab():
        state.accTab==='students'?renderStudentsTab():
       state.accTab==='leaves'?renderLeavesTab():
       renderMyActivityTab()
@@ -4289,6 +4480,7 @@ function renderAccountantShell(){
 function setAccTab(tab){
   if ((state.accTab==='scan'||state.accTab==='attendance') && state.scanning) stopCamera();
   state.accTab=tab; state.scanning=false; state.scanResult=null; state.search='';
+  if(tab!=='books')resetBookView();
   update();
   if (tab==='students') loadAssignments().then(update);
   if (tab==='leaves') loadLeaves().then(update);
@@ -4403,11 +4595,14 @@ function renderMyActivityTab(){
   }
   if (!state._myPayments){ loadMyPayments(state.myTxnDateFrom, state.myTxnDateTo).then(p=>{ state._myPayments=p; update(); }); return `<div class="card"><p class="empty-hint">Loading…</p></div>`; }
   const rolls=visibleRolls();
-  const filtered = filterByDate(state._myPayments.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.myTxnDateFrom, state.myTxnDateTo, 'created_at');
+  const q=(state.myTxnSearch||'').trim().toLowerCase();
+  const filtered = filterByDate(state._myPayments.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.myTxnDateFrom, state.myTxnDateTo, 'created_at')
+    .filter(p=>!q||[p.txn_ref,p.transaction_uid,p.bank_name,p.note,p.amount,p.students?.name,p.students?.roll_no].some(v=>String(v??'').toLowerCase().includes(q)));
   const total = filtered.reduce((s,p)=>s+(p.amount||0),0);
   const mineActivity = filterByDate(filteredVisibleActivity().filter(a=>a.by_name===state.user.name), state.myTxnDateFrom, state.myTxnDateTo, 'created_at').slice(0,50);
   const cappedWarning = state._myPayments.length>=1000 ? `<p class="muted" style="color:var(--amber);">⚠ Showing your most recent 1000 matching payments — narrow the date range above to see everything in a busy period.</p>` : '';
   return `${cappedWarning}<div class="toolbar">
+    <input id="my-txn-search" type="search" class="search-input" aria-label="Search payment records" placeholder="Search roll, student, receipt or UTR" value="${esc(state.myTxnSearch||'')}" oninput="state.myTxnSearch=this.value;update()" />
     <div class="manual-row">
       <input type="date" class="date-input" id="myt-from" value="${state.myTxnDateFrom||''}" onchange="setMyTxnDateFilter(this.value, document.getElementById('myt-to').value)" />
       <input type="date" class="date-input" id="myt-to" value="${state.myTxnDateTo||''}" onchange="setMyTxnDateFilter(document.getElementById('myt-from').value, this.value)" />
@@ -4628,6 +4823,8 @@ function renderModal(){
   if (!state.modal) return '';
   switch(state.modal.type){
     case 'eReceipt': return eReceiptModalHTML(state.modal);
+    case 'newBook': return newBookModalHTML();
+    case 'bookEligibility': return bookEligibilityModalHTML(state.modal);
     case 'idPrint': return idPrintModalHTML(state.modal);
     case 'backupImport': return backupImportModalHTML(state.modal);
     case 'studentForm': return studentFormModalHTML(state.modal.existing, state.modal.contacts);
@@ -4700,6 +4897,7 @@ function quickScanModes(){
   const modes=[{id:'lookup',label:'Student'}];
   if(state.user.role==='admin'||canDo('take_attendance'))modes.push({id:'attendance',label:'Attendance'});
   if((state.user.role==='admin'||canDo('manage_assignments'))&&state.openAssignmentId)modes.push({id:'assignment',label:'Assignment'});
+  if(canManageBooks()&&state.bookOpenId)modes.push({id:'book',label:'Book Handover'});
   return modes;
 }
 function syncQuickScan(){
@@ -4770,6 +4968,7 @@ async function quickScanDetected(code){
   const mode=quickScan.mode;
   if(mode==='assignment'&&(!state.openAssignmentId||!quickScanModes().some(m=>m.id==='assignment'))){qsStatus('Open an assignment first.');quickScan.busy=false;return;}
   if(mode==='attendance'&&!quickScanModes().some(m=>m.id==='attendance')){qsStatus('Access denied.');quickScan.busy=false;return;}
+  if(mode==='book'&&!quickScanModes().some(m=>m.id==='book')){qsStatus('Open a book distribution first.');quickScan.busy=false;return;}
   if(mode==='lookup'||mode==='gate'){
     await closeQuickScan();
     if(mode==='gate'){state.gateTab='gate';state.gateResult=null;update();await gateLookup(roll);}else await scanLookup(roll);
@@ -4778,6 +4977,12 @@ async function quickScanDetected(code){
   try{
     if(mode==='attendance'){await markAttendance(roll);qsStatus('');}
     else if(mode==='assignment'){const saved=await recordAssignmentScan(roll);qsStatus(saved?'Assignment recorded.':'Assignment not recorded. See the error message.');}
+    else if(mode==='book'){
+      const recipient=(state.bookRecipients||[]).find(r=>String(r.roll_no||'').toLowerCase()===roll.toLowerCase());
+      if(!recipient)qsStatus('Student is not eligible for this book.');
+      else if(recipient.given_at)qsStatus('Book already marked given.');
+      else{const done=await markBookGiven(recipient.student_id);qsStatus(done?'Book given and recorded.':'Handover not recorded.');}
+    }
   }finally{quickScan.busy=false;}
 }
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&quickScan.open){e.stopPropagation();void closeQuickScan();}});
