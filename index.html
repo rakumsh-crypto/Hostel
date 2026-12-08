@@ -594,7 +594,7 @@ async function handleSessionExpired(){
   stopCamera();
   if (approvalPollInterval){ clearInterval(approvalPollInterval); approvalPollInterval=null; }
   stopInactivityWatch();
-  stopDeviceHeartbeat();
+  stopDeviceHeartbeat();stopAutoSync();
   await clearSession();
   purgeLocalStudentData();state.user=null;state.scanning=false;
   state.view = 'login';
@@ -1236,7 +1236,7 @@ function purgeLocalStudentData(){
 function logout(){
   stopCamera();
   if(approvalPollInterval){clearInterval(approvalPollInterval);approvalPollInterval=null;}
-  stopInactivityWatch();stopDeviceHeartbeat();clearSession();
+  stopInactivityWatch();stopDeviceHeartbeat();stopAutoSync();clearSession();
   purgeLocalStudentData();state.user=null;state.view='login';state.scanning=false;update();
 }
 
@@ -1324,6 +1324,7 @@ async function loadAllForRole(){
   if (state.user.role==='admin') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadProfiles(),loadActivity(),loadLeaves(),loadLoginRequests(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadHostelLogo(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
+  startAutoSync();
 }
 
 async function refreshFinancialSummaries(){
@@ -1388,10 +1389,78 @@ async function refreshOneStudent(rollNo){
   try{
     const rows = await sbSelect('students', `?roll_no=eq.${encodeURIComponent(rollNo)}&select=*&limit=1`);
     const fresh = rows && rows[0];
-    if (!fresh || !canAccessStudent(fresh)) return; // server RLS and staff batch access still restrict the student
-    const idx = state.students.findIndex(s=>s.id===fresh.id);
-    if (idx!==-1) state.students[idx] = fresh; else state.students.unshift(fresh);
-  }catch(e){ /* non-fatal — the on-screen data just stays one action stale until the next full load */ }
+    if (!fresh) return false;
+    mergeStudentRow(fresh);
+    return true;
+  }catch(e){ return false; }
+}
+// Puts one fresh student row into state in place (and into the open profile, if it is that student).
+function mergeStudentRow(fresh){
+  if (!fresh || !fresh.id) return;
+  const wantArchived = state.studentsView==='recycle';
+  const idx = state.students.findIndex(s=>s.id===fresh.id);
+  if (!!fresh.archived !== wantArchived){ if (idx!==-1) state.students.splice(idx,1); return; }
+  if (idx!==-1) state.students[idx] = fresh; else state.students.unshift(fresh);
+  if (state.modal && state.modal.type==='profile' && state.modal.student && state.modal.student.id===fresh.id) state.modal.student = fresh;
+}
+
+/* ============================================================
+   AUTO-SYNC — keeps every device up to date without a manual refresh.
+   Cheap by design (egress!): one tiny "what changed since X" query
+   per tick, only while the tab is visible. Needs migration-v26.sql
+   (students.updated_at). Without it, falls back to a full reload at most every 5 min.
+   ============================================================ */
+let autoSyncTimer=null, lastSyncAt=0, lastStudentsStamp=null, syncBusy=false, deltaSyncSupported=true, lastFullReloadAt=0;
+function startAutoSync(){
+  if (autoSyncTimer) return;
+  lastSyncAt=Date.now(); lastFullReloadAt=Date.now();
+  lastStudentsStamp=newestStudentStamp();
+  autoSyncTimer=setInterval(()=>{ if(!document.hidden) runAutoSync(false); }, 60*1000);
+  document.addEventListener('visibilitychange', onSyncWake);
+  window.addEventListener('focus', onSyncWake);
+  window.addEventListener('online', onSyncWake);
+}
+function stopAutoSync(){
+  if (autoSyncTimer){ clearInterval(autoSyncTimer); autoSyncTimer=null; }
+  document.removeEventListener('visibilitychange', onSyncWake);
+  window.removeEventListener('focus', onSyncWake);
+  window.removeEventListener('online', onSyncWake);
+}
+function onSyncWake(){ if(!document.hidden && Date.now()-lastSyncAt>20*1000) runAutoSync(true); }
+function newestStudentStamp(){
+  let m=null; (state.students||[]).forEach(s=>{ const t=s.updated_at||s.created_at; if(t && (!m || t>m)) m=t; }); return m;
+}
+function userIsTyping(){
+  const a=document.activeElement;
+  return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest && a.closest('.modal'));
+}
+async function runAutoSync(force){
+  if (syncBusy || !state.user || state.view!=='app' || state.user.role==='gatekeeper') return;
+  if (html5QrCode) return; // never disturb a live camera
+  syncBusy=true;
+  try{
+    let changed=false;
+    if (deltaSyncSupported && lastStudentsStamp){
+      try{
+        const rows=await sbSelect('students',`?updated_at=gt.${encodeURIComponent(lastStudentsStamp)}&select=*&order=updated_at.asc&limit=500`);
+        if (Array.isArray(rows) && rows.length){
+          rows.forEach(r=>{ mergeStudentRow(r); if(r.updated_at && r.updated_at>lastStudentsStamp) lastStudentsStamp=r.updated_at; });
+          changed=true;
+        }
+      }catch(e){
+        if (/updated_at/i.test(String(e.message||''))) deltaSyncSupported=false; // migration-v26 not applied yet
+      }
+    }
+    if (!deltaSyncSupported && Date.now()-lastFullReloadAt>5*60*1000){
+      await loadStudents(); lastFullReloadAt=Date.now(); changed=true;
+    }
+    // Leaves / activity move fast between devices (gate in/out), so refresh them too — they are small.
+    await Promise.allSettled([loadStudentBatchMemberships(), loadLeaves(), loadActivity(), refreshFinancialSummaries()]);
+    lastSyncAt=Date.now();
+    // Re-render only when safe: never while the user is typing inside a form modal.
+    if (!userIsTyping() && !(state.modal && state.modal.type!=='profile' && state.modal.type!=='studentProfile')) update();
+  }catch(e){ /* silent — next tick retries */ }
+  finally{ syncBusy=false; }
 }
 function removeStudentFromState(rollNo){
   const idx = state.students.findIndex(s=>s.roll_no.toLowerCase()===String(rollNo).toLowerCase());
@@ -2388,7 +2457,11 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
     }else{
       row=state.students.find(s=>s.roll_no.toLowerCase()===originalRollNo.toLowerCase());
       if(!row)throw new Error('Student not found in current batch.');
-      await sbUpdate('students',`?id=eq.${encodeURIComponent(row.id)}`,Object.assign({},payload));
+      const updatedRows=await sbUpdate('students',`?id=eq.${encodeURIComponent(row.id)}`,Object.assign({},payload));
+      // PostgREST answers 200 with an EMPTY list when row-level security hides the row from the update —
+      // that is a silent failure, so treat it as an error instead of showing "updated successfully".
+      if(!Array.isArray(updatedRows)||!updatedRows.length)throw new Error('The change was NOT saved — your account is not allowed to edit this student (check batch access / edit permission, or the vga_students_write_scope policy).');
+      mergeStudentRow(updatedRows[0]);
       savedStudent=true;
     }
     // Student INSERT/UPDATE is complete here. Never imply the record failed to save
