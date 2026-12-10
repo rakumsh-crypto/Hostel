@@ -468,6 +468,11 @@ a{color:var(--primary);}
 @media print{#quick-scan-root{display:none!important}}
 
 /* Book distribution: eligibility and handover are independent from payments. */
+.ver-badge{display:inline-block;min-width:22px;text-align:center;border-radius:10px;padding:1px 7px;font-size:12px;font-weight:700;border:none;margin-left:6px;line-height:1.5;vertical-align:middle;}
+button.ver-badge{cursor:pointer;}
+.ver-ok{background:#E0F8EC;color:#0C7E59;} .ver-no{background:#EEF0F4;color:#6b7280;}
+.ver-sum{display:inline-block;margin-left:6px;border-radius:10px;padding:0 7px;font-size:11px;font-weight:700;font-family:var(--font-sans,inherit);}
+.ver-sum.all{background:#E0F8EC;color:#0C7E59;} .ver-sum.part{background:#FFF4D6;color:#8C5A00;} .ver-sum.none{background:#EEF0F4;color:#6b7280;}
 .book-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:16px;}
 .book-metric{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:13px;}
 .book-metric strong{display:block;font-size:23px;color:var(--ink);}
@@ -515,7 +520,7 @@ let state = {
   loginRequests:[], myLoginRequestId:null,
   attDate:null, attListView:false, attListSearch:'',
   openAssignmentId:null, openAssignmentName:null,
-  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false
+  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all'
 };
 let session = null;
 let html5QrCode = null;
@@ -1223,7 +1228,7 @@ function purgeLocalStudentData(){
   Object.keys(photoUrlCache).forEach(k=>delete photoUrlCache[k]);
   Object.keys(photoFetchInFlight).forEach(k=>delete photoFetchInFlight[k]);
   Object.keys(printablePhotoCache).forEach(k=>delete printablePhotoCache[k]);
-  state.bookCampaigns=null;resetBookView();state.students=[];state.batchMemberships=[];state.staffBatchAccess=[];
+  state.bookCampaigns=null;state.bookRules={};resetBookView();state.students=[];state.batchMemberships=[];state.staffBatchAccess=[];
   state.leaves=[];state.activity=[];state.accounts=[];state.batches=[];
   state.loginRequests=[];state.assignmentCounts={};state.selectedBatchId='';
   state._allPayments=null;state._myPayments=null;state._attendanceList=null;
@@ -1324,11 +1329,12 @@ async function loadAllForRole(){
   if (state.user.role==='admin') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadProfiles(),loadActivity(),loadLeaves(),loadLoginRequests(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadHostelLogo(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
+  if (state.user.role!=='gatekeeper') await loadVerifyCounts();
   startAutoSync();
 }
 
 async function refreshFinancialSummaries(){
-  await Promise.allSettled([loadCurrentMonthCollections(),loadTotalDiscounts(),loadMonthlyPaymentStatus()]);
+  await Promise.allSettled([loadCurrentMonthCollections(),loadTotalDiscounts(),loadMonthlyPaymentStatus(),loadVerifyCounts()]);
 }
 async function loadCurrentMonthCollections(){
  try{
@@ -1410,10 +1416,10 @@ function mergeStudentRow(fresh){
    per tick, only while the tab is visible. Needs migration-v26.sql
    (students.updated_at). Without it, falls back to a full reload at most every 5 min.
    ============================================================ */
-let autoSyncTimer=null, lastSyncAt=0, lastStudentsStamp=null, syncBusy=false, deltaSyncSupported=true, lastFullReloadAt=0;
+let lastHeavySyncAt=0, autoSyncTimer=null, lastSyncAt=0, lastStudentsStamp=null, syncBusy=false, deltaSyncSupported=true, lastFullReloadAt=0;
 function startAutoSync(){
   if (autoSyncTimer) return;
-  lastSyncAt=Date.now(); lastFullReloadAt=Date.now();
+  lastSyncAt=Date.now(); lastFullReloadAt=Date.now(); lastHeavySyncAt=Date.now();
   lastStudentsStamp=newestStudentStamp();
   autoSyncTimer=setInterval(()=>{ if(!document.hidden) runAutoSync(false); }, 60*1000);
   document.addEventListener('visibilitychange', onSyncWake);
@@ -1455,8 +1461,13 @@ async function runAutoSync(force){
       await loadStudents(); lastFullReloadAt=Date.now(); changed=true;
     }
     // Leaves / activity move fast between devices (gate in/out), so refresh them too — they are small.
-    await Promise.allSettled([loadStudentBatchMemberships(), loadLeaves(), loadActivity(), refreshFinancialSummaries()]);
+    // Keep egress low: the tiny "students changed?" check runs every minute; the heavier lists only every 3 minutes
+    // (or right after coming back to the tab), and money summaries only when something actually changed.
+    const heavy=Date.now()-lastHeavySyncAt>3*60*1000;
+    if(heavy){ await Promise.allSettled([loadStudentBatchMemberships(), loadLeaves(), loadActivity()]); lastHeavySyncAt=Date.now(); }
+    if(changed||heavy) await refreshFinancialSummaries();
     lastSyncAt=Date.now();
+    if (state.adminTab==='books' && state.bookCampaigns) void applyAllBookRules(); // new payments may now satisfy a book's payment rule
     // Re-render only when safe: never while the user is typing inside a form modal.
     if (!userIsTyping() && !(state.modal && state.modal.type!=='profile' && state.modal.type!=='studentProfile')) update();
   }catch(e){ /* silent — next tick retries */ }
@@ -1920,7 +1931,7 @@ function renderStudentCard(s){
       ${studentInitialsAvatar(s,'sc-avatar')}
       <div style="min-width:0;">
         <div class="sc-name">${esc(s.name)}</div>
-        <div class="sc-roll">${esc(s.roll_no)}</div>
+        <div class="sc-roll">${esc(s.roll_no)}${verifySummaryBadge(s)}</div>
       </div>
       ${due>0? `<span class="pay-pill" title="Dues pending">₹</span>` : `<span class="paid-tick" title="Fully paid — fee cleared">⭐</span>`}
     </div>
@@ -2668,7 +2679,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         <div class="profile-photo" id="profile-photo-holder" onclick="openPhotoLightbox(this)" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
         <div>
           <div class="profile-name">${esc(s.name)}</div>
-          <div class="profile-roll">${esc(s.roll_no)}</div>
+          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)}</div>
           ${currentLeave ? `<span class="out-pill" style="margin-top:6px;">● ${currentLeave.status==='out'?'Out since '+fmtTime(currentLeave.out_at):'Permitted · token '+esc(currentLeave.token||'')}</span>` : ''}
         </div>
       </div>
@@ -2707,7 +2718,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
       ${monthlyStatusHTML(s)}
       ${conversionSuggestionHTML(s, batch, isAdmin)}
       ${canRecordPayment ? recordPaymentFormHTML(s.roll_no) : ''}
-      ${payments && payments.length ? `<table class="table"><tbody>${payments.map(p=>`<tr><td class="mono muted">${esc(p.txn_ref||'—')}</td><td>${fmtTime(p.created_at)}</td><td>${fmtMoney(p.amount)}</td><td class="muted">${p.payment_method==='discount'?'<span class="badge badge-discount">discount</span>':esc(p.payment_method||'cash')}${p.payment_method==='online'&&p.bank_name?' · '+esc(p.bank_name):''}${p.payment_method==='online'&&p.transaction_uid?' · '+esc(p.transaction_uid):''}</td><td class="muted">${esc(p.recorded_by_name||'')}</td><td class="muted">${esc(p.note||'')}</td>${isAdmin&&p.payment_method!=='discount'?`<td class="row-actions"><button class="icon-btn" onclick="openEReceipt('${escAttr(s.roll_no)}','${escAttr(p.id)}')">E-Receipt</button><button class="icon-btn" onclick="openEditPaymentModal('${escAttr(p.id)}','profile')">Edit</button><button class="icon-btn icon-danger" onclick="archivePaymentAction('${escAttr(p.id)}','profile')">Bin</button></td>`:isAdmin?'<td></td>':''}</tr>`).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>'}
+      ${payments && payments.length ? `<table class="table"><tbody>${payments.map(p=>`<tr><td class="mono muted">${esc(p.txn_ref||'—')}</td><td>${fmtTime(p.created_at)}</td><td>${fmtMoney(p.amount)}</td><td class="muted">${p.payment_method==='discount'?'<span class="badge badge-discount">discount</span>':esc(p.payment_method||'cash')}${p.payment_method==='online'&&p.bank_name?' · '+esc(p.bank_name):''}${p.payment_method==='online'&&p.transaction_uid?' · '+esc(p.transaction_uid):''}${payVerifyBadge(p,true)}</td><td class="muted">${esc(p.recorded_by_name||'')}</td><td class="muted">${esc(p.note||'')}</td>${isAdmin&&p.payment_method!=='discount'?`<td class="row-actions"><button class="icon-btn" onclick="openEReceipt('${escAttr(s.roll_no)}','${escAttr(p.id)}')">E-Receipt</button><button class="icon-btn" onclick="openEditPaymentModal('${escAttr(p.id)}','profile')">Edit</button><button class="icon-btn icon-danger" onclick="archivePaymentAction('${escAttr(p.id)}','profile')">Bin</button></td>`:isAdmin?'<td></td>':''}</tr>`).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>'}
       ${isAdmin ? `<p style="margin-top:8px;"><button class="link-btn" onclick="openLogHistoricalPayment('${escAttr(s.roll_no)}','${escAttr(s.name)}')">+ Log a missing/historical payment</button></p>` : ''}
 
       <div class="profile-section-title">Leave history (${leavesTaken} completed)</div>
@@ -3172,6 +3183,258 @@ async function exportPaymentsCSV(){
   });
   downloadTextFile([header,...csvRows].join('\r\n'), 'hostel-payments-export.csv', 'text/csv');
   toast(`Exported ${csvRows.length} payments.`,'success');
+}
+
+
+/* ============================================================
+   PAYMENT VERIFICATION (✓ = checked against the bank statement or, for cash, confirmed by the admin)
+   ============================================================ */
+function canSeeVerify(){ return !!(state.verifyOn && state.user && (state.user.role==='admin' || canDo('view_all_transactions'))); }
+async function loadVerifyCounts(){
+  if(!(state.user && (state.user.role==='admin' || canDo('view_all_transactions')))) return;
+  try{
+    const rows=await sbRpc('payment_verify_counts',{});
+    const m={}; (rows||[]).forEach(r=>{ m[r.student_id]={t:r.total,v:r.verified}; });
+    state.verifyCounts=m; state.verifyOn=true;
+  }catch(e){ state.verifyOn=false; } // migration-v27 not applied yet → hide all verification UI
+}
+function payVerifyBadge(p, interactive){
+  if(!canSeeVerify() || !p || p.payment_method==='discount') return '';
+  const ok=!!p.verified_at, isAdmin=state.user.role==='admin';
+  const info=ok?`Verified ${fmtTime(p.verified_at)}${p.verified_by_name?' by '+p.verified_by_name:''}${p.verified_source?' · '+p.verified_source:''}`:'Not verified yet';
+  if(interactive && isAdmin) return `<button class="ver-badge ${ok?'ver-ok':'ver-no'}" title="${esc(info)} — click to ${ok?'remove the tick':'mark verified'}" onclick="event.stopPropagation();toggleVerify('${escAttr(p.id)}',${ok})">${ok?'✓':'?'}</button>`;
+  return `<span class="ver-badge ${ok?'ver-ok':'ver-no'}" title="${esc(info)}">${ok?'✓':'?'}</span>`;
+}
+function verifySummaryBadge(s){
+  if(!canSeeVerify()||!s) return '';
+  const c=state.verifyCounts[s.id]; if(!c||!c.t) return '';
+  const cls=c.v>=c.t?'all':c.v>0?'part':'none';
+  return `<span class="ver-sum ${cls}" title="${c.v} of ${c.t} payments verified">✓ ${c.v}/${c.t}</span>`;
+}
+function patchPaymentLocal(id, fields){
+  const lists=[state._allPayments, state._myPayments, state.modal&&state.modal.payments];
+  lists.forEach(l=>{ if(Array.isArray(l)){ const p=l.find(x=>x.id===id); if(p) Object.assign(p,fields); } });
+}
+async function toggleVerify(id, currentlyVerified){
+  if(state.user?.role!=='admin'){ toast('Only the admin can verify payments.','error'); return; }
+  const run=async()=>{
+    try{
+      if(currentlyVerified){ await sbRpc('clear_payment_verified',{p_id:id}); patchPaymentLocal(id,{verified_at:null,verified_by:null,verified_by_name:null,verified_source:null}); }
+      else{ await sbRpc('set_payments_verified',{p_ids:[id],p_source:'manual'}); patchPaymentLocal(id,{verified_at:new Date().toISOString(),verified_by_name:state.user.name,verified_source:'manual'}); }
+      await loadVerifyCounts(); update();
+    }catch(e){ toast(e.message,'error'); }
+  };
+  if(currentlyVerified) confirmAction('Remove the verified tick from this payment?',run); else await run();
+}
+
+/* ============================================================
+   BANK STATEMENT VERIFIER — edits the uploaded .xlsx IN PLACE (only the matched rows change:
+   yellow fill + roll number in the first cell). Everything else in the file stays exactly as it was,
+   because only the sheet XML cells / one style entry are touched, not the whole workbook.
+   ============================================================ */
+let bvOutputBlob=null, bvUnmatchedPayments=[], bvReport=[];
+function openBankVerify(){ bvOutputBlob=null; bvUnmatchedPayments=[]; bvReport=[]; state.modal={type:'bankVerify',busy:false,result:null,error:''}; update(); }
+function loadScriptOnce(src, test){
+  if (test()) return Promise.resolve();
+  return new Promise((resolve,reject)=>{ const sc=document.createElement('script'); sc.src=src; sc.onload=resolve; sc.onerror=()=>reject(new Error('Could not load a helper library — check your internet connection.')); document.head.appendChild(sc); });
+}
+const loadJSZip=()=>loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',()=>!!window.JSZip);
+const loadExcelJS=()=>loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',()=>!!window.ExcelJS);
+function bvNorm(v){ return String(v==null?'':v).toUpperCase().replace(/[^A-Z0-9]/g,''); }
+function bvParseCsv(text){
+  const rows=[]; let row=[], cell='', q=false; text=text.replace(/^﻿/,'');
+  for(let i=0;i<text.length;i++){
+    const ch=text[i];
+    if(q){ if(ch==='"'){ if(text[i+1]==='"'){cell+='"';i++;} else q=false; } else cell+=ch; }
+    else if(ch==='"') q=true;
+    else if(ch===','){ row.push(cell); cell=''; }
+    else if(ch==='\n'||ch==='\r'){ if(ch==='\r'&&text[i+1]==='\n')i++; row.push(cell); cell=''; if(row.some(c=>c!==''))rows.push(row); row=[]; }
+    else cell+=ch;
+  }
+  row.push(cell); if(row.some(c=>c!==''))rows.push(row);
+  return rows;
+}
+function bvColNum(ref){ const m=/^([A-Z]+)/.exec(ref||''); if(!m) return 0; let n=0; for(const ch of m[1]) n=n*26+(ch.charCodeAt(0)-64); return n; }
+function bvColName(n){ let s=''; while(n>0){ const r=(n-1)%26; s=String.fromCharCode(65+r)+s; n=Math.floor((n-1)/26); } return s; }
+function bankVerifyModalHTML(m){
+  const r=m.result;
+  const batches=availableBatches();
+  const sel=state.selectedBatchId||'';
+  const form=`<p class="muted">Upload the bank statement (.xlsx). Rows whose transaction ID / UTR is recorded in the app are painted <span style="background:#FFFF00;color:#000;padding:0 4px;">yellow</span> and the first cell shows the student's roll number. The rest of the file is left exactly as it is.</p>
+    <label>Bank statement file<input id="bv-file" type="file" accept=".xlsx,.xlsm,.csv" /></label>
+    <label style="margin-top:8px;">Match payments of batch<select id="bv-batch"><option value="">All batches</option>${batches.map(b=>`<option value="${escAttr(b.id)}" ${b.id===sel?'selected':''}>${esc(b.name)}${b.short_code?' ('+esc(b.short_code)+')':''}</option>`).join('')}</select></label>
+    <div class="grid-2" style="margin-top:8px;"><label>Payments from (optional)<input id="bv-from" type="date" class="date-input" /></label><label>to (optional)<input id="bv-to" type="date" class="date-input" /></label></div>
+    ${state.user?.role==='admin'&&canSeeVerify()?`<label style="display:flex;gap:8px;align-items:center;margin-top:8px;"><input id="bv-mark" type="checkbox" checked style="width:auto;" /> Mark matched payments as verified ✓ in the app</label>`:''}
+    <label style="display:flex;gap:8px;align-items:center;margin-top:8px;"><input id="bv-rollcell" type="checkbox" checked style="width:auto;" /> Put roll number in the first cell of matched rows (original text is saved in the report)</label>`;
+  const result=r?`<div class="card" style="margin-top:10px;">
+      <p><b>${r.matchedRows}</b> statement row(s) marked yellow · <b>${r.matchedPayments}</b> of <b>${r.totalPayments}</b> payments${r.batchName?` of <b>${esc(r.batchName)}</b>`:''} found in the statement.</p>
+      ${r.verifiedCount!=null?`<p style="color:var(--green,#1e8e3e);">✓ ${r.verifiedCount} payment(s) newly marked verified in the app.</p>`:''}
+      ${r.markError?`<p style="color:var(--red,#c0392b);">Could not mark payments verified: ${esc(r.markError)} (run migration-v27.sql if you have not yet).</p>`:''}
+      ${r.otherBatchRows?`<p class="muted">${r.otherBatchRows} more row(s) match payments of OTHER batches — left unmarked.</p>`:''}
+      <p style="color:${r.unmatched.length?'var(--red,#c0392b)':'var(--green,#1e8e3e)'};"><b>${r.unmatched.length}</b> payment(s) NOT found in the statement.</p>
+      <div class="modal-actions" style="justify-content:flex-start;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" onclick="bvDownloadStatement()">⬇ Marked statement (.xlsx)</button>
+        <button class="btn btn-secondary" onclick="bvDownloadUnmatched()" ${r.unmatched.length?'':'disabled'}>⬇ Payments not in bank</button>
+        <button class="btn btn-secondary" onclick="bvDownloadReport()" ${bvReport.length?'':'disabled'}>⬇ Match report</button>
+      </div>
+      ${r.unmatched.length?`<div style="max-height:240px;overflow:auto;margin-top:8px;"><table class="table"><thead><tr><th>Student</th><th>UTR / ID</th><th>Amount</th><th>Date</th></tr></thead><tbody>${r.unmatched.slice(0,200).map(p=>{const st=p.students||{};return `<tr><td data-label="Student">${esc(st.name||'')} <span class="mono muted">${esc(st.roll_no||'')}</span></td><td data-label="UTR / ID" class="mono">${esc(p.transaction_uid||'(none)')}</td><td data-label="Amount">${fmtMoney(p.amount)}</td><td data-label="Date" class="muted">${fmtTime(p.created_at)}</td></tr>`;}).join('')}</tbody></table></div>`:''}
+    </div>`:'';
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg">
+    <h3>Verify bank statement</h3>
+    ${form}
+    ${m.error?`<p style="color:var(--red,#c0392b);">${esc(m.error)}</p>`:''}
+    ${result}
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button><button class="btn btn-primary" ${m.busy?'disabled':''} onclick="runBankVerify()">${m.busy?'Checking…':(r?'Check again':'Check statement')}</button></div>
+  </div></div>`;
+}
+async function runBankVerify(){
+  const fileEl=document.getElementById('bv-file');
+  const file=fileEl&&fileEl.files[0];
+  const from=(document.getElementById('bv-from')||{}).value||'', to=(document.getElementById('bv-to')||{}).value||'';
+  const batchId=(document.getElementById('bv-batch')||{}).value||'';
+  const putRoll=!!(document.getElementById('bv-rollcell')||{}).checked;
+  const markVerified=!!(document.getElementById('bv-mark')||{}).checked;
+  if(!file){ toast('Choose the bank statement file first.','error'); return; }
+  state.modal.busy=true; state.modal.error=''; update();
+  try{
+    await loadJSZip();
+    // 1. App payments (online, active), every page
+    let pays=await sbSelectAll('payments','?archived=eq.false&payment_method=eq.online&select=*,students(id,roll_no,name)&order=created_at.asc,id.asc');
+    const dOf=t=>new Date(t).toLocaleDateString('en-CA');
+    if(from) pays=pays.filter(p=>dOf(p.created_at)>=from);
+    if(to) pays=pays.filter(p=>dOf(p.created_at)<=to);
+    let batchIds=null;
+    if(batchId){ batchIds=new Set(state.students.filter(s=>isMemberOfBatch(s,batchId)).map(s=>s.id)); }
+    const inBatch=p=>!batchIds||batchIds.has((p.students||{}).id||p.student_id);
+    const scoped=pays.filter(inBatch);
+    const keyOf=p=>bvNorm(p.transaction_uid);
+    const keyed=pays.map(p=>({p,key:keyOf(p),mine:inBatch(p)})).filter(x=>x.key.length>=6);
+
+    // 2. Get an .xlsx (CSV is converted to one first)
+    let buf;
+    if(/\.csv$/i.test(file.name)){
+      await loadExcelJS();
+      const wb=new ExcelJS.Workbook(); const ws=wb.addWorksheet('Statement');
+      bvParseCsv(await file.text()).forEach(r=>ws.addRow(r));
+      buf=await wb.xlsx.writeBuffer();
+    }else buf=await file.arrayBuffer();
+    const zip=await JSZip.loadAsync(buf);
+
+    // 3. Shared strings
+    const parser=new DOMParser(), ser=new XMLSerializer();
+    const XMLHEAD='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
+    let shared=[];
+    const ssFile=zip.file('xl/sharedStrings.xml');
+    if(ssFile){
+      const ssDoc=parser.parseFromString(await ssFile.async('string'),'application/xml');
+      shared=[...ssDoc.getElementsByTagName('si')].map(si=>[...si.getElementsByTagName('t')].map(t=>t.textContent).join(''));
+    }
+    // 4. Styles: add ONE yellow fill; clone each used cell style with that fill
+    const stFile=zip.file('xl/styles.xml'); if(!stFile) throw new Error('This does not look like a valid .xlsx file.');
+    const stDoc=parser.parseFromString(await stFile.async('string'),'application/xml');
+    const ns=stDoc.documentElement.namespaceURI;
+    const fills=stDoc.getElementsByTagName('fills')[0];
+    const cellXfs=stDoc.getElementsByTagName('cellXfs')[0];
+    const fill=stDoc.createElementNS(ns,'fill'); const pf=stDoc.createElementNS(ns,'patternFill'); pf.setAttribute('patternType','solid');
+    const fg=stDoc.createElementNS(ns,'fgColor'); fg.setAttribute('rgb','FFFFFF00'); const bg=stDoc.createElementNS(ns,'bgColor'); bg.setAttribute('indexed','64');
+    pf.appendChild(fg); pf.appendChild(bg); fill.appendChild(pf); fills.appendChild(fill);
+    const yellowFillId=fills.children.length-1; fills.setAttribute('count',fills.children.length);
+    const yellowXf={}; // original style index -> yellow clone index
+    const yellowStyle=(orig)=>{
+      orig=orig||0;
+      if(yellowXf[orig]==null){
+        const base=cellXfs.children[orig]||cellXfs.children[0];
+        const clone=base.cloneNode(true); clone.setAttribute('fillId',yellowFillId); clone.setAttribute('applyFill','1');
+        cellXfs.appendChild(clone); yellowXf[orig]=cellXfs.children.length-1; cellXfs.setAttribute('count',cellXfs.children.length);
+      }
+      return yellowXf[orig];
+    };
+
+    // 5. Walk every worksheet
+    const foundKeys=new Set(); const otherRows=new Set(); let matchedRows=0; bvReport=[];
+    const sheetNames=Object.keys(zip.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+    for(const name of sheetNames){
+      const doc=parser.parseFromString(await zip.file(name).async('string'),'application/xml');
+      const rows=[...doc.getElementsByTagName('row')];
+      let maxCol=1; rows.forEach(r=>[...r.getElementsByTagName('c')].forEach(c=>{ maxCol=Math.max(maxCol,bvColNum(c.getAttribute('r'))); }));
+      let touched=false;
+      rows.forEach(row=>{
+        const cells=[...row.getElementsByTagName('c')];
+        const norms=[]; let firstText='';
+        cells.forEach(c=>{
+          const t=c.getAttribute('t'); let text='';
+          const v=c.getElementsByTagName('v')[0];
+          if(t==='s'&&v) text=shared[parseInt(v.textContent,10)]||'';
+          else if(t==='inlineStr') text=[...c.getElementsByTagName('t')].map(x=>x.textContent).join('');
+          else if(v){ text=v.textContent; if(/^-?[\d.]+E\+?\d+$/i.test(text)){ const n=Number(text); if(Number.isSafeInteger(n)) text=String(n); } }
+          if(text!==''){ norms.push(bvNorm(text)); if(!firstText) firstText=text; }
+        });
+        if(!norms.length) return;
+        const mine=[], theirs=[];
+        keyed.forEach(({p,key,mine:isMine})=>{ if(norms.some(n=>n.includes(key))) (isMine?mine:theirs).push(p); });
+        if(!mine.length){ if(theirs.length) otherRows.add(name+row.getAttribute('r')); return; }
+        mine.forEach(p=>foundKeys.add(p.id));
+        const rn=row.getAttribute('r');
+        // make sure every cell A..maxCol exists (in order) so the whole row shows yellow
+        const byCol={}; cells.forEach(c=>{ byCol[bvColNum(c.getAttribute('r'))]=c; });
+        const ordered=[];
+        for(let ci=1;ci<=maxCol;ci++){
+          let c=byCol[ci];
+          if(!c){ c=doc.createElementNS(doc.documentElement.namespaceURI,'c'); c.setAttribute('r',bvColName(ci)+rn); }
+          c.setAttribute('s',yellowStyle(parseInt(c.getAttribute('s')||'0',10)));
+          ordered.push(c);
+        }
+        cells.forEach(c=>row.removeChild(c));
+        ordered.forEach(c=>row.appendChild(c));
+        const rolls=[...new Set(mine.map(p=>(p.students||{}).roll_no||''))].join(', ');
+        const first=ordered[0];
+        if(putRoll){
+          bvReport.push({sheet:name.replace(/.*\//,''),row:rn,rolls,name:mine.map(p=>(p.students||{}).name||'').join(' | '),amount:mine.map(p=>p.amount).join(' | '),uid:mine.map(p=>p.transaction_uid).join(' | '),original:firstText});
+          [...first.childNodes].forEach(ch=>first.removeChild(ch));
+          first.setAttribute('t','inlineStr');
+          const is=doc.createElementNS(doc.documentElement.namespaceURI,'is'); const tt=doc.createElementNS(doc.documentElement.namespaceURI,'t'); tt.textContent=rolls; is.appendChild(tt); first.appendChild(is);
+        }else{
+          bvReport.push({sheet:name.replace(/.*\//,''),row:rn,rolls,name:mine.map(p=>(p.students||{}).name||'').join(' | '),amount:mine.map(p=>p.amount).join(' | '),uid:mine.map(p=>p.transaction_uid).join(' | '),original:''});
+        }
+        matchedRows++; touched=true;
+      });
+      if(touched) zip.file(name, XMLHEAD+ser.serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/,''));
+    }
+    zip.file('xl/styles.xml', XMLHEAD+ser.serializeToString(stDoc).replace(/^<\?xml[^>]*\?>\s*/,''));
+    bvOutputBlob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',compression:'DEFLATE'});
+    bvUnmatchedPayments=scoped.filter(p=>!foundKeys.has(p.id));
+    let verifiedCount=null, markError='';
+    if(markVerified && foundKeys.size){
+      try{
+        const ids=[...foundKeys]; let n=0;
+        for(let i=0;i<ids.length;i+=400){ n+=Number(await sbRpc('set_payments_verified',{p_ids:ids.slice(i,i+400),p_source:'bank:'+file.name}))||0; }
+        verifiedCount=n;
+        ids.forEach(id=>patchPaymentLocal(id,{verified_at:new Date().toISOString(),verified_by_name:state.user.name,verified_source:'bank:'+file.name}));
+        await loadVerifyCounts();
+      }catch(e){ markError=e.message||String(e); }
+    }
+    const b=batchId?state.batches.find(x=>x.id===batchId):null;
+    state.modal={type:'bankVerify',busy:false,error:'',result:{matchedRows,matchedPayments:scoped.filter(p=>foundKeys.has(p.id)).length,totalPayments:scoped.length,unmatched:bvUnmatchedPayments,otherBatchRows:otherRows.size,batchName:b?b.name:'',fileName:file.name,verifiedCount,markError}};
+  }catch(e){
+    state.modal={type:'bankVerify',busy:false,result:null,error:'Could not check the statement: '+(e.message||e)};
+  }
+  update();
+}
+function bvDownloadStatement(){
+  if(!bvOutputBlob){ toast('Nothing to download yet.','error'); return; }
+  const name=((state.modal&&state.modal.result&&state.modal.result.fileName)||'statement').replace(/\.(xlsx|xlsm|csv)$/i,'')+'-verified.xlsx';
+  const url=URL.createObjectURL(bvOutputBlob); const a=document.createElement('a'); a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function bvDownloadUnmatched(){
+  const header='RollNo,Name,TxnID,Date,Time,Amount,Bank,TransactionUID,RecordedBy,Note';
+  const rows=bvUnmatchedPayments.map(p=>{const st=p.students||{};const d=new Date(p.created_at);
+    return [csvEscape(st.roll_no||''),csvEscape(st.name||''),csvTextCell(p.txn_ref),d.toLocaleDateString('en-CA'),d.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:false}),p.amount,csvEscape(p.bank_name||''),csvTextCell(p.transaction_uid),csvEscape(p.recorded_by_name||''),csvEscape(p.note||'')].join(',');});
+  downloadTextFile([header,...rows].join('\r\n'),'payments-not-in-bank-statement.csv','text/csv');
+}
+function bvDownloadReport(){
+  const header='SheetRow,RollNo,Name,Amount,TransactionUID,OriginalFirstCell';
+  const rows=bvReport.map(r=>[r.row,csvEscape(r.rolls),csvEscape(r.name),csvEscape(r.amount),csvTextCell(r.uid),csvEscape(r.original)].join(','));
+  downloadTextFile([header,...rows].join('\r\n'),'bank-match-report.csv','text/csv');
 }
 
 /* ============================================================
@@ -3702,6 +3965,8 @@ async function loadBookCampaigns(){
   if(!canManageBooks())return;
   try{
     state.bookCampaigns=await sbRpc('vga_book_list',{});
+    await loadBookRules();
+    void applyAllBookRules();
   }catch(e){state.bookCampaigns=[];toast('Book distribution unavailable: '+e.message,'error');}
 }
 function resetBookView(){state.bookOpenId=null;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';}
@@ -3713,6 +3978,86 @@ async function openBookCampaign(id){
     if(state.bookOpenId===id){state.bookRecipients=rows||[];update();}
   }catch(e){if(state.bookOpenId===id){state.bookRecipients=[];toast('Could not load book records: '+e.message,'error');update();}}
 }
+
+/* ---------- Payment rule per book: "eligible once the student has paid at least ₹X" ---------- */
+async function loadBookRules(){
+  try{
+    const rows=await sbSelect('app_settings','?key=like.book_rule_*&select=key,value');
+    const m={}; (rows||[]).forEach(r=>{ try{ const v=JSON.parse(r.value); if(v&&Number(v.min)>=0) m[r.key.replace('book_rule_','')]=v; }catch(e){} });
+    state.bookRules=m;
+  }catch(e){ state.bookRules={}; }
+}
+function bookRule(id){ return (state.bookRules||{})[id]||null; }
+function bookPaid(s){ return Number(s.fee_paid)||0; }
+// needVerified = strict mode: the student must have at least one cash/online payment and ALL of them verified ✓
+function bookAllVerified(s){ const c=(state.verifyCounts||{})[s.id]; return !!(state.verifyOn && c && c.t>0 && c.v>=c.t); }
+function bookMeetsRule(s,min,needVerified){ return bookPaid(s)>=Number(min||0) && (!needVerified || bookAllVerified(s)); }
+let bookRuleBusy=false;
+// Marks every qualifying student eligible (only those not already on the list). Safe to run repeatedly.
+async function applyBookRule(bookId,silent){
+  const book=bookCampaignById(bookId), rule=bookRule(bookId);
+  if(!book||!rule||!canManageBooks()) return 0;
+  const recs=await sbRpc('vga_book_recipients',{p_distribution_id:bookId});
+  const have=new Set((recs||[]).map(r=>r.student_id));
+  const ids=state.students.filter(s=>bookAllowedStudent(s,book)&&!have.has(s.id)&&bookMeetsRule(s,rule.min,rule.verified)).map(s=>s.id);
+  if(!ids.length) return 0;
+  const n=await sbRpc('vga_book_add_eligible',{p_distribution_id:bookId,p_student_ids:ids});
+  if(!silent) toast(`${Number(n)||ids.length} student(s) met the payment rule and were marked eligible.`,'success');
+  return Number(n)||ids.length;
+}
+async function applyAllBookRules(){
+  if(bookRuleBusy||!canManageBooks()) return;
+  bookRuleBusy=true;
+  try{
+    if((state.bookCampaigns||[]).some(b=>bookRule(b.id)?.verified)) await loadVerifyCounts();
+    let any=false;
+    for(const b of (state.bookCampaigns||[])){
+      const r=bookRule(b.id);
+      if(r&&r.auto){ try{ if(await applyBookRule(b.id,true)) any=true; }catch(e){} }
+    }
+    if(any){ state.bookCampaigns=await sbRpc('vga_book_list',{}); if(state.bookOpenId){ try{ state.bookRecipients=await sbRpc('vga_book_recipients',{p_distribution_id:state.bookOpenId}); }catch(e){} } update(); }
+  }finally{ bookRuleBusy=false; }
+}
+async function saveBookRule(bookId){
+  if(state.user?.role!=='admin'){toast('Only the admin can change the payment rule.','error');return;}
+  const raw=(document.getElementById('book-rule-min')?.value||'').trim();
+  const auto=!!document.getElementById('book-rule-auto')?.checked;
+  const verified=!!document.getElementById('book-rule-verified')?.checked;
+  try{
+    if(raw===''&&!verified){
+      await sbDelete('app_settings',`?key=eq.book_rule_${bookId}`);
+      delete state.bookRules[bookId]; toast('Payment rule removed.','success'); update(); return;
+    }
+    const min=Math.max(0,parseFloat(raw)||0);
+    await sbUpsert('app_settings',{key:'book_rule_'+bookId,value:JSON.stringify({min,auto,verified})},'key');
+    state.bookRules[bookId]={min,auto,verified};
+    toast('Payment rule saved.','success');
+    if(auto){ const n=await applyBookRule(bookId,false); if(n){ await Promise.all([openBookCampaign(bookId),loadBookCampaigns()]); return; } }
+    update();
+  }catch(e){ toast(e.message,'error'); }
+}
+async function applyBookRuleNow(bookId){
+  try{
+    const n=await applyBookRule(bookId,false);
+    if(!n) toast('No new students meet the rule.','success');
+    else await Promise.all([openBookCampaign(bookId),loadBookCampaigns()]);
+  }catch(e){ toast(e.message,'error'); }
+}
+function bookRuleCardHTML(book){
+  const rule=bookRule(book.id), isAdmin=state.user?.role==='admin';
+  const have=new Set((state.bookRecipients||[]).map(x=>x.student_id));
+  let qualify=0, waiting=0;
+  if(rule){ state.students.forEach(s=>{ if(bookAllowedStudent(s,book)&&bookMeetsRule(s,rule.min,rule.verified)){ qualify++; if(!have.has(s.id)) waiting++; } }); }
+  return `<div class="card" style="margin-bottom:14px"><b>Payment rule</b>
+    <p class="muted" style="margin:4px 0 8px">Students who have paid at least this amount are eligible for this book. (Paid total includes any discount / "mark full paid" credit.)</p>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input id="book-rule-verified" type="checkbox" style="width:auto;" ${rule&&rule.verified?'checked':''} ${isAdmin?'':'disabled'} /> Strict: only students whose <b>all payments are verified ✓</b></label>
+    <div class="manual-row"><input id="book-rule-min" class="manual-input" type="number" min="0" step="1" placeholder="Minimum paid ₹ (empty = no amount limit)" value="${rule?esc(rule.min):''}" ${isAdmin?'':'disabled'} />
+      <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;"><input id="book-rule-auto" type="checkbox" style="width:auto;" ${rule&&rule.auto?'checked':''} ${isAdmin?'':'disabled'} /> Mark eligible automatically</label>
+      ${isAdmin?`<button class="btn btn-primary" onclick="saveBookRule('${escAttr(book.id)}')">Save rule</button>`:''}</div>
+    ${rule?`<p class="muted" style="margin-top:8px">Rule: paid ≥ ${fmtMoney(rule.min)}${rule.verified?' and all payments verified ✓':''}${rule.auto?' · automatic':' · manual'} — <b>${qualify}</b> student(s) qualify${waiting?`, <b>${waiting}</b> not yet marked`:''}. ${waiting?`<button class="link-btn" onclick="applyBookRuleNow('${escAttr(book.id)}')">Mark them eligible now</button>`:''}</p>`:''}
+  </div>`;
+}
+
 function bookCampaignById(id){return (state.bookCampaigns||[]).find(b=>b.id===id);}
 function bookAllowedStudent(s,b){
   if(!s||s.archived||!canManageBooks())return false;
@@ -3750,6 +4095,7 @@ function renderBookDetail(){
     <button class="btn btn-secondary" onclick="openBookCampaign('${escAttr(book.id)}')">Refresh</button></div>
   <h2>${esc(book.title)}</h2><p class="muted">${book.batch_id?esc(batchName(book.batch_id)):'All permitted batches'}</p>
   <div class="book-metrics"><div class="book-metric"><strong>${eligible}</strong><span>Eligible</span></div><div class="book-metric"><strong>${given}</strong><span>Given</span></div><div class="book-metric"><strong>${eligible-given}</strong><span>Pending</span></div></div>
+  ${bookRuleCardHTML(book)}
   <div class="toolbar"><button class="btn btn-primary" onclick="openBookEligibilityModal('${escAttr(book.id)}')">+ Select Eligible Students</button></div>
   <div class="card" style="margin-bottom:14px"><div class="book-filters">
     <input class="search-input" type="search" id="book-recipient-search" placeholder="Search name, roll or room" value="${esc(state.bookSearch||'')}" oninput="state.bookSearch=this.value;update()" />
@@ -3787,26 +4133,36 @@ async function createBookDistribution(){
 }
 function openBookEligibilityModal(id){
   const book=bookCampaignById(id);if(!book||!canManageBooks())return;
-  state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[]};update();
+  const r=bookRule(id);state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[],minPaid:r?String(r.min):'',paidFilter:r?'meets':'all',onlyVerified:!!(r&&r.verified)};update();
 }
 function bookEligibilityModalHTML(m){
   const book=bookCampaignById(m.bookId);if(!book)return '';
   const existing=new Set((state.bookRecipients||[]).map(x=>x.student_id));
   const q=(m.query||'').trim().toLowerCase();
-  const candidates=state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id))
-    .filter(s=>!q||[s.name,s.roll_no,s.room].some(v=>String(v||'').toLowerCase().includes(q)))
+  const candidates=bookCandidates(m,book,existing,q)
     .sort((a,b)=>a.name.localeCompare(b.name));
   const chosen=new Set(m.selectedIds||[]);
   return `<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal modal-lg">
     <h3>Select eligible students</h3><p class="muted">${esc(book.title)} · ${chosen.size} selected</p>
     <input id="book-eligibility-search" type="search" class="search-input" style="width:100%" placeholder="Search name, roll or room" value="${esc(m.query||'')}" oninput="setBookEligibilitySearch(this.value)" />
+    <div class="book-filters" style="margin:10px 0 0"><span class="muted">Paid at least ₹</span>
+      <input id="book-min-paid" type="number" min="0" class="search-input" style="min-width:110px;max-width:140px" placeholder="any" value="${esc(m.minPaid||'')}" oninput="state.modal.minPaid=this.value;update()" />
+      ${canSeeVerify()?`<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyVerified?'checked':''} onchange="state.modal.onlyVerified=this.checked;update()" /> All payments verified ✓</label>`:''}
+      <select class="select-sm" onchange="state.modal.paidFilter=this.value;update()"><option value="all" ${m.paidFilter==='all'?'selected':''}>Everyone</option><option value="meets" ${m.paidFilter==='meets'?'selected':''}>Paid enough</option><option value="below" ${m.paidFilter==='below'?'selected':''}>Not paid enough</option></select></div>
     <div class="book-filters" style="margin:10px 0 0"><button class="link-btn" onclick="selectBookEligibleShown(true)">Select all shown (${candidates.length})</button><button class="link-btn" onclick="selectBookEligibleShown(false)">Clear shown</button></div>
     <div class="book-eligible-list">${candidates.length?candidates.map(s=>`<label class="book-check-row">
       <input type="checkbox" ${chosen.has(s.id)?'checked':''} onchange="toggleBookEligibility('${escAttr(s.id)}',this.checked)" />
-      <span class="book-person"><b>${esc(s.name)}</b><small>${esc(s.roll_no)} · Room ${esc(s.room||'—')} · ${esc(studentBatchLabels(s))}</small></span>
+      <span class="book-person"><b>${esc(s.name)}</b><small>${esc(s.roll_no)} · Room ${esc(s.room||'—')} · ${esc(studentBatchLabels(s))} · Paid ${fmtMoney(s.fee_paid)}${verifySummaryBadge(s)}</small></span>
     </label>`).join(''):'<p class="empty-hint">No available students.</p>'}</div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="book-eligible-save" ${chosen.size?'':'disabled'} onclick="saveBookEligibleStudents()">Mark ${chosen.size} Eligible</button></div>
   </div></div>`;
+}
+function bookCandidates(m,book,existing,q){
+  const min=m.minPaid===''||m.minPaid==null?null:Number(m.minPaid);
+  return state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id))
+    .filter(s=>!m.onlyVerified||bookAllVerified(s))
+    .filter(s=>!q||[s.name,s.roll_no,s.room].some(v=>String(v||'').toLowerCase().includes(q)))
+    .filter(s=>{ if(min==null||m.paidFilter==='all') return true; const ok=bookMeetsRule(s,min); return m.paidFilter==='meets'?ok:!ok; });
 }
 function setBookEligibilitySearch(query){if(state.modal?.type!=='bookEligibility')return;state.modal.query=query;update();}
 function selectBookEligibleShown(checked){
@@ -3814,8 +4170,7 @@ function selectBookEligibleShown(checked){
   const book=bookCampaignById(m.bookId);if(!book)return;
   const existing=new Set((state.bookRecipients||[]).map(x=>x.student_id));
   const q=(m.query||'').trim().toLowerCase();
-  const visible=state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id))
-    .filter(s=>!q||[s.name,s.roll_no,s.room].some(v=>String(v||'').toLowerCase().includes(q)));
+  const visible=bookCandidates(m,book,existing,q);
   const ids=new Set(m.selectedIds||[]);
   for(const st of visible){if(checked)ids.add(st.id);else ids.delete(st.id);}
   m.selectedIds=[...ids];update();
@@ -3879,7 +4234,8 @@ function renderTransactionsTab(){
   const rolls=visibleRolls();
   const q=(state.txnSearch||'').trim().toLowerCase();
   const filtered = filterByDate(byView.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.txnDateFrom, state.txnDateTo, 'created_at')
-    .filter(p=>!q||[p.txn_ref,p.transaction_uid,p.bank_name,p.note,p.payment_method,p.recorded_by_name,p.amount,p.students?.name,p.students?.roll_no].some(v=>String(v??'').toLowerCase().includes(q)));
+    .filter(p=>!q||[p.txn_ref,p.transaction_uid,p.bank_name,p.note,p.payment_method,p.recorded_by_name,p.amount,p.students?.name,p.students?.roll_no].some(v=>String(v??'').toLowerCase().includes(q)))
+    .filter(p=>!canSeeVerify()||state.txnVerify==='all'||(p.payment_method==='discount'?false:(state.txnVerify==='yes'?!!p.verified_at:!p.verified_at)));
   const total = filtered.reduce((s,p)=>s+(p.amount||0),0);
   const cappedWarning = state._allPayments.length>=1000 ? `<p class="muted" style="color:var(--amber);">⚠ Showing the most recent 1000 matching transactions — narrow the date range above to see everything in a busy period.</p>` : '';
   return `${cappedWarning}<div class="toolbar">
@@ -3891,15 +4247,16 @@ function renderTransactionsTab(){
         <button class="${!isRecycle?'active':''}" onclick="setTxnView('active')">Active</button>
         <button class="${isRecycle?'active':''}" onclick="setTxnView('recycle')">Recycle bin</button>
       </div>
+      ${canSeeVerify()?`<select class="select-sm" title="Verification" onchange="state.txnVerify=this.value;update()"><option value="all" ${state.txnVerify==='all'?'selected':''}>All payments</option><option value="no" ${state.txnVerify==='no'?'selected':''}>Not yet verified</option><option value="yes" ${state.txnVerify==='yes'?'selected':''}>Verified ✓</option></select>`:''}
     </div>
-    <div class="toolbar-actions"><span class="muted">Total: <b>${fmtMoney(total)}</b></span><button class="btn btn-secondary" onclick="state._allPayments=null; update();">Refresh</button></div>
+    <div class="toolbar-actions"><span class="muted">Total: <b>${fmtMoney(total)}</b></span><button class="btn btn-secondary" onclick="openBankVerify()">Verify bank statement</button><button class="btn btn-secondary" onclick="state._allPayments=null; update();">Refresh</button></div>
   </div>
   <div class="card no-pad"><table class="table"><thead><tr><th>Txn ID</th><th>Student</th><th>Amount</th><th>Method</th><th>Details</th><th>By</th><th>When</th><th></th></tr></thead>
     <tbody>${filtered.length? filtered.map(p=>{ const stu=p.students||{}; return `<tr style="cursor:pointer;" onclick="openTransactionDetail('${escAttr(p.id)}','all',${isRecycle})">
       <td data-label="Txn ID" class="mono muted">${esc(p.txn_ref||'—')}</td>
       <td data-label="Student">${esc(stu.name||'')} <span class="muted mono">${esc(stu.roll_no||'')}</span></td>
       <td data-label="Amount">${fmtMoney(p.amount)}</td>
-      <td data-label="Method"><span class="badge badge-${p.payment_method==='discount'?'discount':'payment'}">${esc(p.payment_method||'cash')}</span></td>
+      <td data-label="Method"><span class="badge badge-${p.payment_method==='discount'?'discount':'payment'}">${esc(p.payment_method||'cash')}</span>${payVerifyBadge(p,true)}</td>
       <td data-label="Details" class="muted">${p.payment_method==='online'? esc((p.bank_name||'')+(p.transaction_uid?' · '+p.transaction_uid:'')) : esc(p.note||'')}</td>
       <td data-label="By" class="muted">${esc(p.recorded_by_name||'')}</td>
       <td data-label="When" class="muted">${fmtTime(p.created_at)}</td>
@@ -3918,6 +4275,7 @@ function openTransactionDetail(paymentId, source, isRecycle){
     : `<div class="modal-actions" style="justify-content:flex-start;"><button class="btn btn-secondary" onclick="closeModal(); openEditPaymentModal('${escAttr(p.id)}','${source}')">Edit</button><button class="btn btn-danger" onclick="closeModal(); archivePaymentAction('${escAttr(p.id)}','${source}')">Move to recycle bin</button></div>`;
   openRowDetail(`${esc(stu.name||'')} — Transaction`, [
     { label:'Transaction ID', value:`<span class="mono">${esc(p.txn_ref||'—')}</span>` },
+    ...(canSeeVerify()&&p.payment_method!=='discount'?[{ label:'Verification', value:p.verified_at?`✓ Verified ${esc(fmtTime(p.verified_at))}${p.verified_by_name?' by '+esc(p.verified_by_name):''}${p.verified_source?' · '+esc(p.verified_source):''}`:'Not verified yet' }]:[]),
     { label:'Roll number', value:`<span class="mono">${esc(stu.roll_no||'')}</span>` },
     { label:'Amount', value: fmtMoney(p.amount) },
     { label:'Method', value: `<span class="badge badge-${isDiscount?'discount':'payment'}">${esc(p.payment_method||'cash')}</span>` },
@@ -4928,6 +5286,7 @@ function renderModal(){
     case 'markFullPaid': return markFullPaidModalHTML(state.modal);
     case 'logHistoricalPayment': return logHistoricalPaymentModalHTML(state.modal);
     case 'newAssignment': return newAssignmentModalHTML();
+    case 'bankVerify': return bankVerifyModalHTML(state.modal);
     case 'missingPaymentCheck': return missingPaymentCheckModalHTML(state.modal);
     case 'logoUpload': return logoUploadModalHTML(state.modal);
     case 'changepw': return changePasswordModalHTML();
