@@ -543,7 +543,7 @@ let state = {
   loginRequests:[], myLoginRequestId:null,
   attDate:null, attListView:false, attListSearch:'',
   openAssignmentId:null, openAssignmentName:null,
-  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:'', roomCaps:{}, roomCapsLoaded:false, roomOpen:'', roomView:'all', navMore:false
+  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:'', missField:'any', missShow:100, missBatch:'', roomCaps:{}, roomCapsLoaded:false, roomOpen:'', roomView:'all', navMore:false
 };
 let session = null;
 let html5QrCode = null;
@@ -1585,7 +1585,7 @@ function navHTML(items, current, setter){
 function renderAdminShell(){
   const pendingCount = state.loginRequests.filter(r=>r.status==='pending').length;
   return `<div class="app-shell">
-    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['transactions','Transactions'],['rooms','Rooms'],['attendance','Attendance'],['assignments','Assignments'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
+    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['transactions','Transactions'],['rooms','Rooms'],['missing','Missing Info'],['attendance','Attendance'],['assignments','Assignments'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
     <div class="main-col">
       ${renderTopbar()}
       <main class="main">
@@ -1593,6 +1593,7 @@ function renderAdminShell(){
            state.adminTab==='students'?renderStudentsTab():
            state.adminTab==='leaves'?renderLeavesTab():
            state.adminTab==='rooms'?renderRoomsTab():
+           state.adminTab==='missing'?renderMissingTab():
            state.adminTab==='attendance'?renderAttendanceTab():
            state.adminTab==='assignments'?renderAssignmentsTab():
            state.adminTab==='books'?renderBooksTab():
@@ -1715,6 +1716,63 @@ function renderRoomsTab(){
         <input id="room-bulk-cap" type="number" min="1" placeholder="Beds" style="width:80px;" />
         <button class="btn btn-secondary btn-sm" onclick="bulkRoomCap()">Apply to all rooms without capacity</button>
       </div>`:''}
+  </div>`;
+}
+/* ============================================================
+   MISSING INFO — computed from students already in memory; no new data, no SQL.
+   ============================================================ */
+const MISS_FIELDS=[
+  ['phone','Phone number'],['guardian','Guardian number'],['address','Address'],
+  ['father','Father name'],['mother','Mother name'],['room','Room'],['gender','Gender'],['photo','Photo']
+];
+function validPhone(v){ return String(v||'').replace(/\D/g,'').length>=10; }
+function missingOf(s){
+  const out=[]; const cs=parseContacts(s.contacts).filter(c=>validPhone(c.phone));
+  const isStu=c=>/student|self/i.test(c.label||'');
+  if(!cs.length) out.push('phone');
+  if(!cs.some(c=>!isStu(c))) out.push('guardian');
+  if(!(s.addr_village_town||s.addr_po||s.addr_ps||s.addr_district||s.addr_state||s.addr_pin||String(s.address||'').trim())) out.push('address');
+  if(!String(s.father_name||'').trim()) out.push('father');
+  if(!String(s.mother_name||'').trim()) out.push('mother');
+  if(!String(s.room||'').trim()) out.push('room');
+  if(!s.gender) out.push('gender');
+  if(!s.photo_path) out.push('photo');
+  return out;
+}
+function missLabel(k){ return (MISS_FIELDS.find(f=>f[0]===k)||[k,k])[1]; }
+function missingList(){
+  const q=(state.search||'').trim().toLowerCase();
+  return (state.students||[]).filter(s=>!s.archived&&canViewStudent(s))
+    .filter(s=>!state.missBatch||memberBatchIds(s).includes(state.missBatch))
+    .filter(s=>!q||(s.name||'').toLowerCase().includes(q)||(s.roll_no||'').toLowerCase().includes(q)||(s.room||'').toLowerCase().includes(q))
+    .map(s=>({s,miss:missingOf(s)})).filter(x=>x.miss.length);
+}
+function exportMissing(){
+  const f=state.missField, rows=missingList().filter(x=>f==='any'||x.miss.includes(f));
+  const head=['RollNo','Name','Room','Batch','Missing'];
+  const lines=[head.join(',')].concat(rows.map(x=>[csvEscape(x.s.roll_no),csvEscape(x.s.name),csvEscape(x.s.room||''),csvEscape(studentBatchLabels(x.s)),csvEscape(x.miss.map(missLabel).join(' | '))].join(',')));
+  downloadTextFile(lines.join('\n'),'students-missing-info.csv','text/csv');
+}
+function renderMissingTab(){
+  const all=missingList(), f=state.missField;
+  const counts={}; all.forEach(x=>x.miss.forEach(k=>counts[k]=(counts[k]||0)+1));
+  const rows=all.filter(x=>f==='any'||x.miss.includes(f));
+  const canEdit=canDo('edit_student');
+  const batches=(availableBatches?availableBatches():state.batches)||[];
+  const chip=(k,l,n)=>`<button class="btn btn-sm ${f===k?'btn-primary':'btn-secondary'}" onclick="state.missField='${k}';state.missShow=100;update()">${l} (${n})</button>`;
+  return `<div class="card">
+    <div class="card-head"><h3>Missing information</h3><span class="muted">${all.length} student${all.length===1?'':'s'} need details</span></div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${chip('any','Any',all.length)}${MISS_FIELDS.map(([k,l])=>chip(k,l,counts[k]||0)).join('')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <input id="search-input" class="search-input" placeholder="Search name, roll or room…" value="${esc(state.search)}" oninput="state.search=this.value;state.missShow=100;update()" />
+      <select class="select-sm" onchange="state.missBatch=this.value;state.missShow=100;update()"><option value="">All batches</option>${batches.map(b=>`<option value="${esc(b.id)}" ${state.missBatch===b.id?'selected':''}>${esc(b.short_code||b.name)}</option>`).join('')}</select>
+      <button class="btn btn-secondary btn-sm" onclick="exportMissing()">Download list</button>
+    </div>
+    ${rows.length?`<table class="table"><tbody>${rows.slice(0,state.missShow).map(({s,miss})=>`<tr ${canEdit?`style="cursor:pointer;" onclick="openStudentForm('${escAttr(s.roll_no)}')"`:`style="cursor:pointer;" onclick="openStudentProfile('${escAttr(s.roll_no)}')"`}>
+      <td data-label="Student"><b>${esc(s.name)}</b><br><span class="mono muted">${esc(s.roll_no)}</span> <span class="muted">· Room ${esc(s.room||'—')}</span></td>
+      <td data-label="Missing">${miss.map(k=>`<span class="badge ${k===f?'badge-discount':''}" style="margin:1px;">${esc(missLabel(k))}</span>`).join(' ')}</td></tr>`).join('')}</tbody></table>
+      ${rows.length>state.missShow?`<p><button class="link-btn" onclick="state.missShow+=100;update()">Show more (${rows.length-state.missShow} left)</button></p>`:''}`
+      :'<p class="muted">Nothing missing here. 🎉</p>'}
   </div>`;
 }
 function renderViewerShell(){
@@ -5330,6 +5388,7 @@ function renderAccountantShell(){
       ${canDo('manage_books')? `<button class="tab-btn ${state.accTab==='books'?'active':''}" onclick="setAccTab('books')">Books</button>` : ''}
       <button class="tab-btn ${state.accTab==='students'?'active':''}" onclick="setAccTab('students')">Students</button>
       <button class="tab-btn ${state.accTab==='leaves'?'active':''}" onclick="setAccTab('leaves')">Leaves</button>
+      ${canDo('edit_student')? `<button class="tab-btn ${state.accTab==='missing'?'active':''}" onclick="setAccTab('missing')">Missing</button>` : ''}
       <button class="tab-btn ${state.accTab==='myactivity'?'active':''}" onclick="setAccTab('myactivity')">My activity</button>
     </div>
     <main class="main acc-main">${
@@ -5339,6 +5398,7 @@ function renderAccountantShell(){
       state.accTab==='books'?renderBooksTab():
        state.accTab==='students'?renderStudentsTab():
       state.accTab==='leaves'?renderLeavesTab():
+      (state.accTab==='missing'&&canDo('edit_student'))?renderMissingTab():
       renderMyActivityTab()
     }</main>
   </div>${renderModal()}${renderToast()}${renderLightbox()}`;
