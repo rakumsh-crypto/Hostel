@@ -503,6 +503,7 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
+
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -521,7 +522,7 @@ let state = {
   loginRequests:[], myLoginRequestId:null,
   attDate:null, attListView:false, attListSearch:'',
   openAssignmentId:null, openAssignmentName:null,
-  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:''
+  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:''
 };
 let session = null;
 let html5QrCode = null;
@@ -1229,7 +1230,7 @@ function purgeLocalStudentData(){
   Object.keys(photoUrlCache).forEach(k=>delete photoUrlCache[k]);
   Object.keys(photoFetchInFlight).forEach(k=>delete photoFetchInFlight[k]);
   Object.keys(printablePhotoCache).forEach(k=>delete printablePhotoCache[k]);
-  state.bookCampaigns=null;state.bookRules={};state.receivers=[];state.receiversOn=false;state._coll=null;resetBookView();state.students=[];state.batchMemberships=[];state.staffBatchAccess=[];
+  state.bookCampaigns=null;state.bookRules={};state._daily=null;state.receivers=[];state.receiversOn=false;state._coll=null;resetBookView();state.students=[];state.batchMemberships=[];state.staffBatchAccess=[];
   state.leaves=[];state.activity=[];state.accounts=[];state.batches=[];
   state.loginRequests=[];state.assignmentCounts={};state.selectedBatchId='';
   state._allPayments=null;state._myPayments=null;state._attendanceList=null;
@@ -2416,7 +2417,7 @@ function studentFormModalHTML(existing, contacts){
       <div class="form-grid">${receiverField('f-recv-cash','cash','',false)}</div>
       <div class="form-grid two-col" id="f-reg-online-fields" style="display:none;">
         <label>Transaction UID<input id="f-payuid" /></label>
-        <label>Bank<input id="f-paybank" /></label>
+        ${hasBankAccounts()?'':'<label>Bank<input id="f-paybank" /></label>'}
         ${receiverField('f-recv-bank','bank','',false)}
       </div>` : ''}
       <div class="modal-actions">
@@ -2462,9 +2463,10 @@ async function submitStudentForm(){
     cashPaid = Math.max(0, parseFloat((document.getElementById('f-cash-paid')||{value:'0'}).value) || 0);
     onlinePaid = Math.max(0, parseFloat((document.getElementById('f-online-paid')||{value:'0'}).value) || 0);
     initUid = (document.getElementById('f-payuid')||{value:''}).value.trim();
-    initBank = (document.getElementById('f-paybank')||{value:''}).value.trim();
-    if (onlinePaid>0 && (!initUid || !initBank)){ toast('Enter the transaction UID and bank for the online portion.','error'); return; }
     cashRecv=rcvVal('f-recv-cash'); bankRecv=rcvVal('f-recv-bank');
+    initBank = hasBankAccounts() ? bankNameFromReceiver(bankRecv) : (document.getElementById('f-paybank')||{value:''}).value.trim();
+    if (onlinePaid>0 && !initUid){ toast('Enter the transaction UID for the online portion.','error'); return; }
+    if (onlinePaid>0 && !initBank){ toast(hasBankAccounts()?'Select the bank account that was paid.':'Enter the bank for the online portion.','error'); return; }
     if (cashPaid>0 && !cashRecv && receiverRequired('cash')){ toast('Select who received the cash.','error'); return; }
     if (onlinePaid>0 && !bankRecv && receiverRequired('bank')){ toast('Select the bank account that was paid.','error'); return; }
   }
@@ -2818,7 +2820,7 @@ function recordPaymentFormHTML(rollNo){
     </div>
     <div id="online-fields" style="display:none;" class="form-grid two-col">
       <label>Transaction UID / UTR<input id="pay-uid" /></label>
-      <label>Bank name<input id="pay-bank" /></label>
+      ${hasBankAccounts()?'':'<label>Bank name<input id="pay-bank" /></label>'}
     </div>
     <div class="form-grid" id="pay-recv-cash-wrap">${receiverField('pay-recv-cash','cash','',true)}</div>
     <div class="form-grid" id="pay-recv-bank-wrap" style="display:none;">${receiverField('pay-recv-bank','bank','',true)}</div>
@@ -3262,6 +3264,8 @@ async function loadReceivers(){
 function activeReceivers(kind){ return (state.receivers||[]).filter(r=>r.active&&r.kind===kind); }
 function receiverRequired(kind){ return state.receiversOn && activeReceivers(kind).length>0; }
 function rcvVal(id){ return (document.getElementById(id)||{}).value||''; }
+function hasBankAccounts(){ return !!(state.receiversOn && activeReceivers('bank').length); }
+function bankNameFromReceiver(id){ const r=(state.receivers||[]).find(x=>x.id===id); return r?r.name:''; }
 function receiverField(id, kind, selected, required){
   if(!state.receiversOn) return '';
   const list=(state.receivers||[]).filter(r=>r.kind===kind&&(r.active||r.id===selected));
@@ -3419,7 +3423,7 @@ function bankVerifyModalHTML(m){
   const r=m.result;
   const batches=availableBatches();
   const sel=state.selectedBatchId||'';
-  const form=`<p class="muted">Upload the bank statement (.xlsx). Rows whose transaction ID / UTR is recorded in the app are painted <span style="background:#FFFF00;color:#000;padding:0 4px;">yellow</span> and the first cell shows the student's roll number. The rest of the file is left exactly as it is.</p>
+  const form=`<p class="muted">Upload the bank statement (.xlsx). <span style="background:#FFC000;color:#000;padding:0 4px;">Orange</span> rows look similar but are not exact — check them yourself. Rows whose transaction ID / UTR is recorded in the app are painted <span style="background:#FFFF00;color:#000;padding:0 4px;">yellow</span> and the first cell shows the student's roll number. The rest of the file is left exactly as it is.</p>
     <label>Bank statement file<input id="bv-file" type="file" accept=".xlsx,.xlsm,.csv" /></label>
     <label style="margin-top:8px;">Match payments of batch<select id="bv-batch"><option value="">All batches</option>${batches.map(b=>`<option value="${escAttr(b.id)}" ${b.id===sel?'selected':''}>${esc(b.name)}${b.short_code?' ('+esc(b.short_code)+')':''}</option>`).join('')}</select></label>
     <div class="grid-2" style="margin-top:8px;"><label>Payments from (optional)<input id="bv-from" type="date" class="date-input" /></label><label>to (optional)<input id="bv-to" type="date" class="date-input" /></label></div>
@@ -3430,13 +3434,13 @@ function bankVerifyModalHTML(m){
       ${r.verifiedCount!=null?`<p style="color:var(--green,#1e8e3e);">✓ ${r.verifiedCount} payment(s) newly marked verified in the app.</p>`:''}
       ${r.markError?`<p style="color:var(--red,#c0392b);">Could not mark payments verified: ${esc(r.markError)} (run migration-v27.sql if you have not yet).</p>`:''}
       ${r.otherBatchRows?`<p class="muted">${r.otherBatchRows} more row(s) match payments of OTHER batches — left unmarked.</p>`:''}
-      <p style="color:${r.unmatched.length?'var(--red,#c0392b)':'var(--green,#1e8e3e)'};"><b>${r.unmatched.length}</b> payment(s) NOT found in the statement.</p>
+      <p style="color:${r.unmatched.length?'var(--red,#c0392b)':'var(--green,#1e8e3e)'};"><b>${r.unmatched.length}</b> payment(s) NOT found in the statement.${r.possibleCount?` <span style="color:#B26A00;">${r.possibleCount} of them look <b>similar</b> to an <b>orange</b> row — check those by hand.</span>`:''}</p>
       <div class="modal-actions" style="justify-content:flex-start;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary" onclick="bvDownloadStatement()">⬇ Marked statement (.xlsx)</button>
         <button class="btn btn-secondary" onclick="bvDownloadUnmatched()" ${r.unmatched.length?'':'disabled'}>⬇ Payments not in bank</button>
         <button class="btn btn-secondary" onclick="bvDownloadReport()" ${bvReport.length?'':'disabled'}>⬇ Match report</button>
       </div>
-      ${r.unmatched.length?`<div style="max-height:240px;overflow:auto;margin-top:8px;"><table class="table"><thead><tr><th>Student</th><th>UTR / ID</th><th>Amount</th><th>Date</th></tr></thead><tbody>${r.unmatched.slice(0,200).map(p=>{const st=p.students||{};return `<tr><td data-label="Student">${esc(st.name||'')} <span class="mono muted">${esc(st.roll_no||'')}</span></td><td data-label="UTR / ID" class="mono">${esc(p.transaction_uid||'(none)')}</td><td data-label="Amount">${fmtMoney(p.amount)}</td><td data-label="Date" class="muted">${fmtTime(p.created_at)}</td></tr>`;}).join('')}</tbody></table></div>`:''}
+      ${r.unmatched.length?`<div style="max-height:240px;overflow:auto;margin-top:8px;"><table class="table"><thead><tr><th>Student</th><th>UTR / ID</th><th>Amount</th><th>Date</th><th>Why</th></tr></thead><tbody>${r.unmatched.slice(0,200).map(p=>{const st=p.students||{};return `<tr><td data-label="Student">${esc(st.name||'')} <span class="mono muted">${esc(st.roll_no||'')}</span></td><td data-label="UTR / ID" class="mono">${esc(p.transaction_uid||'(none)')}</td><td data-label="Amount">${fmtMoney(p.amount)}</td><td data-label="Date" class="muted">${fmtTime(p.created_at)}</td><td data-label="Why" class="muted">${esc((r.reasons||{})[p.id]||'')}</td></tr>`;}).join('')}</tbody></table></div>`:''}
     </div>`:'';
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg">
     <h3>Verify bank statement</h3>
@@ -3467,7 +3471,13 @@ async function runBankVerify(){
     const inBatch=p=>!batchIds||batchIds.has((p.students||{}).id||p.student_id);
     const scoped=pays.filter(inBatch);
     const keyOf=p=>bvNorm(p.transaction_uid);
-    const keyed=pays.map(p=>({p,key:keyOf(p),mine:inBatch(p)})).filter(x=>x.key.length>=6);
+    const keyed=pays.map(p=>{
+      const key=keyOf(p), v=new Set([key]);
+      if(/^0+/.test(key)){ const k2=key.replace(/^0+/,''); if(k2.length>=6) v.add(k2); }          // Excel drops leading zeros of numeric IDs
+      if(/^\d+$/.test(key)&&key.length>15) v.add(key.slice(0,15));                                  // Excel keeps only 15 significant digits
+      const soft=[]; if(key.length>=10){ soft.push(key.slice(-8),key.slice(0,8)); }                  // "possible" match: same start or same end
+      return {p,key,variants:[...v],soft:soft.filter(x=>!v.has(x)),mine:inBatch(p)};
+    }).filter(x=>x.key.length>=6);
 
     // 2. Get an .xlsx (CSV is converted to one first)
     let buf;
@@ -3498,19 +3508,27 @@ async function runBankVerify(){
     const fg=stDoc.createElementNS(ns,'fgColor'); fg.setAttribute('rgb','FFFFFF00'); const bg=stDoc.createElementNS(ns,'bgColor'); bg.setAttribute('indexed','64');
     pf.appendChild(fg); pf.appendChild(bg); fill.appendChild(pf); fills.appendChild(fill);
     const yellowFillId=fills.children.length-1; fills.setAttribute('count',fills.children.length);
-    const yellowXf={}; // original style index -> yellow clone index
-    const yellowStyle=(orig)=>{
-      orig=orig||0;
-      if(yellowXf[orig]==null){
-        const base=cellXfs.children[orig]||cellXfs.children[0];
-        const clone=base.cloneNode(true); clone.setAttribute('fillId',yellowFillId); clone.setAttribute('applyFill','1');
-        cellXfs.appendChild(clone); yellowXf[orig]=cellXfs.children.length-1; cellXfs.setAttribute('count',cellXfs.children.length);
-      }
-      return yellowXf[orig];
+    const addFill=(rgb)=>{
+      const f=stDoc.createElementNS(ns,'fill'), pf2=stDoc.createElementNS(ns,'patternFill'); pf2.setAttribute('patternType','solid');
+      const fg2=stDoc.createElementNS(ns,'fgColor'); fg2.setAttribute('rgb',rgb); const bg2=stDoc.createElementNS(ns,'bgColor'); bg2.setAttribute('indexed','64');
+      pf2.appendChild(fg2); pf2.appendChild(bg2); f.appendChild(pf2); fills.appendChild(f); fills.setAttribute('count',fills.children.length);
+      return fills.children.length-1;
     };
+    const orangeFillId=addFill('FFFFC000');
+    const xfCache={}; // fillId:original style index -> cloned style index
+    const colorStyle=(orig,fillId)=>{
+      orig=orig||0; const k=fillId+':'+orig;
+      if(xfCache[k]==null){
+        const base=cellXfs.children[orig]||cellXfs.children[0];
+        const clone=base.cloneNode(true); clone.setAttribute('fillId',fillId); clone.setAttribute('applyFill','1');
+        cellXfs.appendChild(clone); xfCache[k]=cellXfs.children.length-1; cellXfs.setAttribute('count',cellXfs.children.length);
+      }
+      return xfCache[k];
+    };
+    const yellowStyle=(orig)=>colorStyle(orig,yellowFillId);
 
     // 5. Walk every worksheet
-    const foundKeys=new Set(); const otherRows=new Set(); let matchedRows=0; bvReport=[];
+    const foundKeys=new Set(); const otherRows=new Set(); const possMap=new Map(); let matchedRows=0; bvReport=[];
     const sheetNames=Object.keys(zip.files).filter(n=>/^xl\/worksheets\/sheet\d+\.xml$/.test(n));
     for(const name of sheetNames){
       const doc=parser.parseFromString(await zip.file(name).async('string'),'application/xml');
@@ -3529,11 +3547,25 @@ async function runBankVerify(){
           if(text!==''){ norms.push(bvNorm(text)); if(!firstText) firstText=text; }
         });
         if(!norms.length) return;
-        const mine=[], theirs=[];
-        keyed.forEach(({p,key,mine:isMine})=>{ if(norms.some(n=>n.includes(key))) (isMine?mine:theirs).push(p); });
-        if(!mine.length){ if(theirs.length) otherRows.add(name+row.getAttribute('r')); return; }
-        mine.forEach(p=>foundKeys.add(p.id));
+        const mine=[], theirs=[], possible=[];
+        keyed.forEach(({p,variants,soft,mine:isMine})=>{
+          if(norms.some(n=>variants.some(v=>n.includes(v)))) (isMine?mine:theirs).push(p);
+          else if(isMine && soft.length && norms.some(n=>soft.some(v=>n.includes(v)))) possible.push(p);
+        });
         const rn=row.getAttribute('r');
+        if(!mine.length){
+          if(theirs.length){ otherRows.add(name+rn); return; }
+          if(possible.length){ // orange = "looks similar, check by hand" — never auto-verified
+            const byCol2={}; cells.forEach(c=>{ byCol2[bvColNum(c.getAttribute('r'))]=c; });
+            const ord2=[]; for(let ci=1;ci<=maxCol;ci++){ let c=byCol2[ci]; if(!c){ c=doc.createElementNS(doc.documentElement.namespaceURI,'c'); c.setAttribute('r',bvColName(ci)+rn); } c.setAttribute('s',colorStyle(parseInt(c.getAttribute('s')||'0',10),orangeFillId)); ord2.push(c); }
+            cells.forEach(c=>row.removeChild(c)); ord2.forEach(c=>row.appendChild(c));
+            possible.forEach(p=>{ if(!possMap.has(p.id)) possMap.set(p.id,{row:rn}); });
+            bvReport.push({sheet:name.replace(/.*\//,''),row:rn,status:'POSSIBLE',rolls:[...new Set(possible.map(p=>(p.students||{}).roll_no||''))].join(', '),name:possible.map(p=>(p.students||{}).name||'').join(' | '),amount:possible.map(p=>p.amount).join(' | '),uid:possible.map(p=>p.transaction_uid).join(' | '),original:''});
+            touched=true;
+          }
+          return;
+        }
+        mine.forEach(p=>foundKeys.add(p.id));
         // make sure every cell A..maxCol exists (in order) so the whole row shows yellow
         const byCol={}; cells.forEach(c=>{ byCol[bvColNum(c.getAttribute('r'))]=c; });
         const ordered=[];
@@ -3562,6 +3594,12 @@ async function runBankVerify(){
     zip.file('xl/styles.xml', XMLHEAD+ser.serializeToString(stDoc).replace(/^<\?xml[^>]*\?>\s*/,''));
     bvOutputBlob=await zip.generateAsync({type:'blob',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',compression:'DEFLATE'});
     bvUnmatchedPayments=scoped.filter(p=>!foundKeys.has(p.id));
+    const reasons={};
+    bvUnmatchedPayments.forEach(p=>{
+      const k=keyOf(p);
+      reasons[p.id]=!p.transaction_uid?'No transaction ID recorded in the app':k.length<6?'ID too short to match safely':possMap.has(p.id)?`Similar on statement row ${possMap.get(p.id).row} (orange) — check by hand`:'Not found in the statement';
+    });
+    const possibleCount=bvUnmatchedPayments.filter(p=>possMap.has(p.id)).length;
     let verifiedCount=null, markError='';
     if(markVerified && foundKeys.size){
       try{
@@ -3573,7 +3611,7 @@ async function runBankVerify(){
       }catch(e){ markError=e.message||String(e); }
     }
     const b=batchId?state.batches.find(x=>x.id===batchId):null;
-    state.modal={type:'bankVerify',busy:false,error:'',result:{matchedRows,matchedPayments:scoped.filter(p=>foundKeys.has(p.id)).length,totalPayments:scoped.length,unmatched:bvUnmatchedPayments,otherBatchRows:otherRows.size,batchName:b?b.name:'',fileName:file.name,verifiedCount,markError}};
+    state.modal={type:'bankVerify',busy:false,error:'',result:{matchedRows,matchedPayments:scoped.filter(p=>foundKeys.has(p.id)).length,totalPayments:scoped.length,unmatched:bvUnmatchedPayments,otherBatchRows:otherRows.size,batchName:b?b.name:'',fileName:file.name,verifiedCount,markError,reasons,possibleCount}};
   }catch(e){
     state.modal={type:'bankVerify',busy:false,result:null,error:'Could not check the statement: '+(e.message||e)};
   }
@@ -3591,8 +3629,8 @@ function bvDownloadUnmatched(){
   downloadTextFile([header,...rows].join('\r\n'),'payments-not-in-bank-statement.csv','text/csv');
 }
 function bvDownloadReport(){
-  const header='SheetRow,RollNo,Name,Amount,TransactionUID,OriginalFirstCell';
-  const rows=bvReport.map(r=>[r.row,csvEscape(r.rolls),csvEscape(r.name),csvEscape(r.amount),csvTextCell(r.uid),csvEscape(r.original)].join(','));
+  const header='SheetRow,Status,RollNo,Name,Amount,TransactionUID,OriginalFirstCell';
+  const rows=bvReport.map(r=>[r.row,r.status||'MATCHED',csvEscape(r.rolls),csvEscape(r.name),csvEscape(r.amount),csvTextCell(r.uid),csvEscape(r.original)].join(','));
   downloadTextFile([header,...rows].join('\r\n'),'bank-match-report.csv','text/csv');
 }
 
@@ -3620,6 +3658,65 @@ function historicalPermanentLeaves(){
   const allowed=new Set(userBatchIds());
   return (state.leaves||[]).filter(l=>l.is_permanent&&l.status==='out'&&(!state.selectedBatchId||(state.batchMemberships||[]).some(m=>m.student_id===l.student_id&&m.batch_id===state.selectedBatchId)||(l.students||{}).batch_id===state.selectedBatchId)&& (state.user.role==='admin'||(state.batchMemberships||[]).some(m=>m.student_id===l.student_id&&allowed.has(m.batch_id))||allowed.has((l.students||{}).batch_id)));
 }
+
+/* ============================================================
+   DAILY OUT / IN COUNT (Leaves tab) — date-wise, OUT and IN counted separately
+   ============================================================ */
+state._daily=null;
+function dayKey(ts){ const d=new Date(ts); return isNaN(d)?'':d.toLocaleDateString('en-CA'); }
+async function loadDailyLeaves(){
+  let from=document.getElementById('dl-from')?.value||state.dailyFrom, to=document.getElementById('dl-to')?.value||state.dailyTo;
+  if(!from||!to){ toast('Pick both dates.','error'); return; }
+  if(from>to){ const t=from; from=to; to=t; }
+  state.dailyFrom=from; state.dailyTo=to;
+  const a=new Date(from+'T00:00:00').toISOString(), b=new Date(to+'T23:59:59').toISOString();
+  try{
+    const rows=await sbSelectAll('leaves',`?select=student_id,out_at,in_at,is_permanent,out_by_name,in_by_name,students(name,roll_no)&or=(and(out_at.gte.${a},out_at.lte.${b}),and(in_at.gte.${a},in_at.lte.${b}))&order=out_at.asc,id.asc`);
+    const batchId=state.selectedBatchId;
+    const inBatch=r=>!batchId||(state.batchMemberships||[]).some(m=>m.student_id===r.student_id&&m.batch_id===batchId);
+    const days={};
+    const get=k=>days[k]||(days[k]={out:[],inn:[],perm:[]});
+    rows.filter(inBatch).forEach(r=>{
+      const st=r.students||{};
+      if(r.out_at){ const k=dayKey(r.out_at); if(k>=from&&k<=to){ const rec={name:st.name||'',roll:st.roll_no||'',at:r.out_at,by:r.out_by_name||''}; (r.is_permanent?get(k).perm:get(k).out).push(rec); } }
+      if(r.in_at){ const k=dayKey(r.in_at); if(k>=from&&k<=to){ get(k).inn.push({name:st.name||'',roll:st.roll_no||'',at:r.in_at,by:r.in_by_name||''}); } }
+    });
+    state._daily=days;
+  }catch(e){ toast('Could not load: '+e.message,'error'); return; }
+  update();
+}
+function dailyLeaveCardHTML(){
+  if(!state.dailyFrom){ const d=new Date(); d.setDate(d.getDate()-13); state.dailyFrom=localDateStr(d); state.dailyTo=localDateStr(); }
+  const head=`<h3>Daily OUT / IN count</h3><div class="manual-row" style="margin-bottom:10px;"><input type="date" id="dl-from" class="date-input" value="${state.dailyFrom}" /><input type="date" id="dl-to" class="date-input" value="${state.dailyTo}" /><button class="btn btn-secondary" onclick="loadDailyLeaves()">${state._daily?'Refresh':'Show'}</button>${state._daily?`<button class="btn btn-secondary" onclick="exportDailyLeaves()">⬇ Export</button>`:''}</div>`;
+  if(!state._daily) return `<div class="card" style="margin-bottom:18px;">${head}<p class="muted">Choose a period and tap Show to see how many students went OUT and came IN on each date. Tap a date to see the names.</p></div>`;
+  const keys=Object.keys(state._daily).sort().reverse();
+  let tOut=0,tIn=0,tPerm=0;
+  const rows=keys.map(k=>{ const d=state._daily[k]; tOut+=d.out.length; tIn+=d.inn.length; tPerm+=d.perm.length;
+    return `<tr style="cursor:pointer;" onclick="openLeaveDay('${k}')"><td data-label="Date"><b>${esc(new Date(k+'T00:00:00').toLocaleDateString('en-IN',{weekday:'short',day:'2-digit',month:'short',year:'numeric'}))}</b></td><td data-label="OUT">${d.out.length}</td><td data-label="IN">${d.inn.length}</td><td data-label="Permanent exit">${d.perm.length}</td></tr>`; }).join('');
+  return `<div class="card" style="margin-bottom:18px;">${head}
+    <div style="overflow-x:auto;"><table class="table"><thead><tr><th>Date</th><th>OUT</th><th>IN</th><th>Permanent exit</th></tr></thead><tbody>${rows||'<tr><td colspan="4" class="empty-hint">No OUT / IN scans in this period.</td></tr>'}
+    ${rows?`<tr style="font-weight:700;"><td data-label="Total">Total</td><td data-label="OUT">${tOut}</td><td data-label="IN">${tIn}</td><td data-label="Permanent exit">${tPerm}</td></tr>`:''}</tbody></table></div></div>`;
+}
+function openLeaveDay(k){ state.modal={type:'leaveDay',date:k}; update(); }
+function leaveDayModalHTML(m){
+  const d=(state._daily||{})[m.date]||{out:[],inn:[],perm:[]};
+  const tm=t=>new Date(t).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true});
+  const list=(arr,empty)=>arr.length?`<table class="table"><tbody>${arr.sort((a,b)=>new Date(a.at)-new Date(b.at)).map(r=>`<tr><td data-label="Student">${esc(r.name)} <span class="mono muted">${esc(r.roll)}</span></td><td data-label="Time" class="muted">${tm(r.at)}${r.by?' · by '+esc(r.by):''}</td></tr>`).join('')}</tbody></table>`:`<p class="empty-hint">${empty}</p>`;
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg">
+    <h3>${esc(new Date(m.date+'T00:00:00').toLocaleDateString('en-IN',{weekday:'long',day:'2-digit',month:'long',year:'numeric'}))}</h3>
+    <h4>Went OUT (${d.out.length})</h4>${list(d.out,'No one went out.')}
+    <h4>Came IN (${d.inn.length})</h4>${list(d.inn,'No one came in.')}
+    ${d.perm.length?`<h4>Permanent exit (${d.perm.length})</h4>${list(d.perm,'')}`:''}
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
+}
+function exportDailyLeaves(){
+  if(!state._daily) return;
+  const rows=[]; Object.keys(state._daily).sort().forEach(k=>{ const d=state._daily[k];
+    [['OUT',d.out],['IN',d.inn],['PERMANENT EXIT',d.perm]].forEach(([t,arr])=>arr.forEach(r=>rows.push([k,t,csvEscape(r.roll),csvEscape(r.name),new Date(r.at).toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:false}),csvEscape(r.by)].join(',')))); });
+  const sum=Object.keys(state._daily).sort().map(k=>{const d=state._daily[k];return `${k},${d.out.length},${d.inn.length},${d.perm.length}`;});
+  downloadTextFile(['Date,Type,RollNo,Name,Time,By',...rows,'','Date,OUT count,IN count,Permanent exit count',...sum].join('\r\n'),`leaves-daily-${state.dailyFrom}-to-${state.dailyTo}.csv`,'text/csv');
+}
+
 function renderLeavesTab(){
   // "Currently out" reflects live status right now and must never be hidden by a
   // date filter — a filter set to review a past date range shouldn't be able to
@@ -3636,6 +3733,7 @@ function renderLeavesTab(){
     </div>
     <div class="toolbar-actions">${canGrant? `<button class="btn btn-primary" onclick="openGrantLeaveModal(null)">Grant leave</button>` : ''}</div>
   </div>
+  ${dailyLeaveCardHTML()}
   <div class="card" style="margin-bottom:18px;"><h3>Currently out (${outNow.length})</h3>
     
     ${outNow.length? `<table class="table"><tbody>${outNow.map(renderLeaveRow).join('')}</tbody></table>` : `<p class="empty-hint">No one is currently out.</p>`}
@@ -4484,7 +4582,7 @@ function editPaymentModalHTML(p){
     </div>
     <div id="ep-online-fields" style="display:${p.payment_method==='online'?'grid':'none'};" class="form-grid two-col">
       <label>Transaction UID<input id="ep-uid" value="${esc(p.transaction_uid||'')}" /></label>
-      <label>Bank<input id="ep-bank" value="${esc(p.bank_name||'')}" /></label>
+      ${hasBankAccounts()&&p.received_by_id?'':`<label>Bank${hasBankAccounts()?' (old entry — choose an account below to replace it)':''}<input id="ep-bank" value="${esc(p.bank_name||'')}" /></label>`}
     </div>
     <div class="form-grid" id="ep-recv-cash-wrap" style="display:${p.payment_method==='online'?'none':'grid'};">${receiverField('ep-recv-cash','cash',p.payment_method==='cash'?p.received_by_id:'',false)}</div>
     <div class="form-grid" id="ep-recv-bank-wrap" style="display:${p.payment_method==='online'?'grid':'none'};">${receiverField('ep-recv-bank','bank',p.payment_method==='online'?p.received_by_id:'',false)}</div>
@@ -4499,7 +4597,9 @@ async function submitEditPayment(id){
   const amount = parseFloat(document.getElementById('ep-amount').value);
   const method = document.getElementById('ep-method').value;
   const uid = document.getElementById('ep-uid') ? document.getElementById('ep-uid').value.trim() : '';
-  const bank = document.getElementById('ep-bank') ? document.getElementById('ep-bank').value.trim() : '';
+  const epRecv = method==='cash' ? rcvVal('ep-recv-cash') : rcvVal('ep-recv-bank');
+  let bank = document.getElementById('ep-bank') ? document.getElementById('ep-bank').value.trim() : '';
+  if (hasBankAccounts() && method==='online' && epRecv) bank = bankNameFromReceiver(epRecv) || bank;
   const note = document.getElementById('ep-note').value.trim();
   if (!amount || amount<=0){ toast('Enter a valid amount.','error'); return; }
   const btn = document.getElementById('ep-btn'); if (btn){ btn.disabled=true; btn.textContent='Saving…'; }
@@ -4530,7 +4630,7 @@ function logHistoricalPaymentModalHTML(m){
     </div>
     <div id="lhp-online-fields" style="display:none;" class="form-grid two-col">
       <label>Transaction UID<input id="lhp-uid" /></label>
-      <label>Bank<input id="lhp-bank" /></label>
+      ${hasBankAccounts()?'':'<label>Bank<input id="lhp-bank" /></label>'}
     </div>
     <div class="form-grid" id="lhp-recv-cash-wrap">${receiverField('lhp-recv-cash','cash','',false)}</div>
     <div class="form-grid" id="lhp-recv-bank-wrap" style="display:none;">${receiverField('lhp-recv-bank','bank','',false)}</div>
@@ -4559,12 +4659,13 @@ async function submitLogHistoricalPayment(rollNo){
   const amount = parseFloat(document.getElementById('lhp-amount').value);
   const method = document.getElementById('lhp-method').value;
   const uid = document.getElementById('lhp-uid') ? document.getElementById('lhp-uid').value.trim() : '';
-  const bank = document.getElementById('lhp-bank') ? document.getElementById('lhp-bank').value.trim() : '';
+  const bank = hasBankAccounts() ? (method==='online'?bankNameFromReceiver(rcvVal('lhp-recv-bank')):'') : (document.getElementById('lhp-bank') ? document.getElementById('lhp-bank').value.trim() : '');
   const note = document.getElementById('lhp-note').value.trim();
   const dateVal = document.getElementById('lhp-date').value;
   const affectsBalance = document.getElementById('lhp-affects-balance').checked;
   if (!amount || amount<=0){ toast('Enter a valid amount.','error'); return; }
-  if (method==='online' && (!uid || !bank)){ toast('Enter the transaction UID and bank for an online payment.','error'); return; }
+  if (method==='online' && !uid){ toast('Enter the transaction UID for an online payment.','error'); return; }
+  if (method==='online' && !bank){ toast(hasBankAccounts()?'Select the bank account that was paid.':'Enter the bank name.','error'); return; }
   const occurredAt = dateVal ? new Date(dateVal).toISOString() : null;
   const btn = document.getElementById('lhp-btn'); if (btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try{
@@ -5256,11 +5357,12 @@ async function recordPayment(rollNo){
   const amount = parseFloat(document.getElementById('pay-amount').value);
   const method = document.getElementById('pay-method').value;
   const uid = document.getElementById('pay-uid') ? document.getElementById('pay-uid').value.trim() : '';
-  const bank = document.getElementById('pay-bank') ? document.getElementById('pay-bank').value.trim() : '';
+  const recvId = method==='cash' ? rcvVal('pay-recv-cash') : rcvVal('pay-recv-bank');
+  const bank = hasBankAccounts() ? (method==='online'?bankNameFromReceiver(recvId):'') : (document.getElementById('pay-bank') ? document.getElementById('pay-bank').value.trim() : '');
   const note = document.getElementById('pay-note').value.trim();
   if (!amount || amount<=0){ toast('Enter a valid amount.','error'); return; }
-  if (method==='online' && (!uid || !bank)){ toast('Enter the transaction UID and bank for online payments.','error'); return; }
-  const recvId = method==='cash' ? rcvVal('pay-recv-cash') : rcvVal('pay-recv-bank');
+  if (method==='online' && !uid){ toast('Enter the transaction UID for online payments.','error'); return; }
+  if (method==='online' && !bank){ toast(hasBankAccounts()?'Select the bank account that was paid.':'Enter the bank name for online payments.','error'); return; }
   if (!recvId && receiverRequired(method==='cash'?'cash':'bank')){ toast(method==='cash'?'Select who received the cash.':'Select the bank account that was paid.','error'); return; }
 
   const recentPayments = (state.modal && state.modal.type==='profile' && state.modal.payments) || [];
@@ -5476,6 +5578,7 @@ function renderModal(){
     case 'logHistoricalPayment': return logHistoricalPaymentModalHTML(state.modal);
     case 'newAssignment': return newAssignmentModalHTML();
     case 'bankVerify': return bankVerifyModalHTML(state.modal);
+    case 'leaveDay': return leaveDayModalHTML(state.modal);
     case 'missingPaymentCheck': return missingPaymentCheckModalHTML(state.modal);
     case 'logoUpload': return logoUploadModalHTML(state.modal);
     case 'changepw': return changePasswordModalHTML();
