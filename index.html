@@ -903,8 +903,10 @@ function filteredStudents(){
   if (state.regFrom || state.regTo) list = filterByDate(list, state.regFrom, state.regTo, 'created_at');
   return sortStudentsList(list);
 }
+function termStartOf(st){ return st&&st.readmitted_at?new Date(st.readmitted_at).getTime():0; }
 function leaveForStudent(studentId){
-  const mine = state.leaves.filter(l=>l.student_id===studentId && (l.status==='approved'||l.status==='out'));
+  const stu = state.students.find(x=>x.id===studentId); const t0 = termStartOf(stu);
+  const mine = state.leaves.filter(l=>l.student_id===studentId && (l.status==='approved'||l.status==='out') && (!t0 || new Date(l.created_at).getTime()>=t0));
   return mine.length ? mine[0] : null;
 }
 function leaveBadgeClass(status){ return status==='out'?'out':status==='completed'?'completed':status==='cancelled'?'cancelled':'approved'; }
@@ -1499,9 +1501,9 @@ async function loadLeaves(){
     state.leaves=[...map.values()].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   }catch(e){state.leaves=[];toast('Could not load leave records: '+e.message,'error');}
 }
-async function loadLeavesFor(studentId){ try{ return await sbSelect('leaves', `?student_id=eq.${studentId}&select=*&order=created_at.desc&limit=10`); }catch(e){ return []; } }
+async function loadLeavesFor(studentId){ try{ return await sbSelect('leaves', `?student_id=eq.${studentId}&select=*&order=created_at.desc&limit=30`); }catch(e){ return []; } }
 async function loadAttendanceForDate(dateStr){ try{ return await sbSelectAll('attendance', `?att_date=eq.${dateStr}&select=*,students(roll_no,name)&order=created_at.asc`); }catch(e){ return []; } }
-async function loadAttendanceFor(studentId){ try{ return await sbSelect('attendance', `?student_id=eq.${studentId}&select=*&order=att_date.desc&limit=10`); }catch(e){ return []; } }
+async function loadAttendanceFor(studentId){ try{ return await sbSelect('attendance', `?student_id=eq.${studentId}&select=*&order=att_date.desc&limit=30`); }catch(e){ return []; } }
 async function loadBatches(){
   try{ state.batches = await sbSelect('batches','?select=*&order=created_at.asc'); }
   catch(e){ state.batches=[]; }
@@ -2557,8 +2559,8 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
     if(!readmit) try{
       await sbInsert('activity_log',{type:originalRollNo?'student_edit':'student_add',roll_no:rollNo,details:`${name} (${rollNo})`,by_name:state.user.name});
     }catch(e){warnings.push('Audit entry: '+e.message);}
-    const refresh=await Promise.allSettled([refreshOneStudent(rollNo),loadActivity(),refreshFinancialSummaries()]);
-    refresh.forEach((r,i)=>{if(r.status==='rejected')warnings.push(['Student refresh','Activity refresh','Financial refresh'][i]+': '+r.reason?.message);});
+    const refresh=await Promise.allSettled([refreshOneStudent(rollNo),loadActivity(),refreshFinancialSummaries(),...(readmit?[loadLeaves(),loadStudentBatchMemberships()]:[])]);
+    refresh.forEach((r,i)=>{if(r.status==='rejected')warnings.push(['Student refresh','Activity refresh','Financial refresh','Leave refresh','Batch refresh'][i]+': '+r.reason?.message);});
     if(originalRollNo||readmit){closeModal();}
     else{
       // The next student must explicitly choose their own batch too.
@@ -2734,7 +2736,22 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
   const canRecordPayment = canDo('record_payment');
   const canGrantLeave = canDo('grant_leave');
   const batch = state.batches.find(b=>b.id===s.batch_id);
-  const leavesTaken = leaveHistory.filter(l=>l.status==='completed').length;
+  const t0 = termStartOf(s);
+  const isOldRec = r => t0 && new Date(r.created_at).getTime() < t0;
+  const curLeaves = (leaveHistory||[]).filter(l=>!isOldRec(l)), oldLeaves=(leaveHistory||[]).filter(isOldRec);
+  const curAtt = (attendanceHistory||[]).filter(a=>!isOldRec(a)), oldAtt=(attendanceHistory||[]).filter(isOldRec);
+  const curPays = (payments||[]).filter(p=>!p.prev_term), oldPays=(payments||[]).filter(p=>p.prev_term);
+  const hasOld = oldPays.length||oldLeaves.length||oldAtt.length;
+  const showOld = !!(state.modal&&state.modal.showOld);
+  const leavesTaken = curLeaves.filter(l=>l.status==='completed').length;
+  const payRowHTML = p=>`<tr><td class="mono muted">${esc(p.txn_ref||'—')}</td><td>${fmtTime(p.created_at)}</td><td>${fmtMoney(p.amount)}</td><td class="muted">${p.payment_method==='discount'?'<span class="badge badge-discount">discount</span>':esc(p.payment_method||'cash')}${p.payment_method==='online'&&p.bank_name?' · '+esc(p.bank_name):''}${p.payment_method==='online'&&p.transaction_uid?' · '+esc(p.transaction_uid):''}${receiverTag(p)}${payVerifyBadge(p,true)}</td><td class="muted">${esc(p.recorded_by_name||'')}</td><td class="muted">${esc(p.note||'')}</td>${isAdmin&&p.payment_method!=='discount'?`<td class="row-actions"><button class="icon-btn" onclick="openEReceipt('${escAttr(s.roll_no)}','${escAttr(p.id)}')">E-Receipt</button><button class="icon-btn" onclick="openEditPaymentModal('${escAttr(p.id)}','profile')">Edit</button><button class="icon-btn icon-danger" onclick="archivePaymentAction('${escAttr(p.id)}','profile')">Bin</button></td>`:isAdmin?'<td></td>':''}</tr>`;
+  const leaveRowHTML = l=>`<tr><td data-label="Status"><span class="badge badge-${leaveBadgeClass(l.status)}">${l.is_permanent?(l.status==='out'?'Permanent exit · OUT':l.status==='cancelled'?'Permanent exit · cancelled':'Permanent exit · pending'):esc(l.status)}</span></td><td data-label="Token" class="mono muted">${esc(l.token||'—')}</td><td data-label="Reason" class="muted">${esc(l.reason||'')}</td><td data-label="Granted by" class="muted">${esc(l.granted_by_name||'')}</td><td data-label="Out / In" class="muted">${leaveTimesHTML(l)}</td></tr>`;
+  const attRowHTML = a=>`<tr><td data-label="Date" class="mono">${esc(a.att_date)}</td><td data-label="Marked by" class="muted">${esc(a.marked_by_name||'')}</td><td data-label="Time" class="muted">${fmtTime(a.created_at)}</td></tr>`;
+  const oldSectionHTML = hasOld ? `<div class="profile-section-title">Previous term history <button class="link-btn" onclick="state.modal.showOld=!state.modal.showOld;update()">${showOld?'Hide':'Show ('+oldPays.length+' payments, '+oldLeaves.length+' leaves, '+oldAtt.length+' attendance)'}</button></div>
+      ${showOld?`<div class="muted" style="font-size:12px;margin-bottom:6px;">Before re-admission${t0?' on '+fmtTime(s.readmitted_at):''}. Not counted in current fees, verification or leave status.</div>
+      ${oldPays.length?`<table class="table"><tbody>${oldPays.map(payRowHTML).join('')}</tbody></table>`:''}
+      ${oldLeaves.length?`<table class="table"><tbody>${oldLeaves.map(leaveRowHTML).join('')}</tbody></table>`:''}
+      ${oldAtt.length?`<table class="table"><tbody>${oldAtt.map(attRowHTML).join('')}</tbody></table>`:''}`:''}` : '';
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()">
     <div class="modal modal-lg">
       <div class="profile-head">
@@ -2780,14 +2797,15 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
       ${monthlyStatusHTML(s)}
       ${conversionSuggestionHTML(s, batch, isAdmin)}
       ${canRecordPayment ? recordPaymentFormHTML(s.roll_no) : ''}
-      ${payments && payments.length ? `<table class="table"><tbody>${payments.map(p=>`<tr><td class="mono muted">${esc(p.txn_ref||'—')}</td><td>${fmtTime(p.created_at)}</td><td>${fmtMoney(p.amount)}</td><td class="muted">${p.payment_method==='discount'?'<span class="badge badge-discount">discount</span>':esc(p.payment_method||'cash')}${p.payment_method==='online'&&p.bank_name?' · '+esc(p.bank_name):''}${p.payment_method==='online'&&p.transaction_uid?' · '+esc(p.transaction_uid):''}${receiverTag(p)}${payVerifyBadge(p,true)}</td><td class="muted">${esc(p.recorded_by_name||'')}</td><td class="muted">${esc(p.note||'')}</td>${isAdmin&&p.payment_method!=='discount'?`<td class="row-actions"><button class="icon-btn" onclick="openEReceipt('${escAttr(s.roll_no)}','${escAttr(p.id)}')">E-Receipt</button><button class="icon-btn" onclick="openEditPaymentModal('${escAttr(p.id)}','profile')">Edit</button><button class="icon-btn icon-danger" onclick="archivePaymentAction('${escAttr(p.id)}','profile')">Bin</button></td>`:isAdmin?'<td></td>':''}</tr>`).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>'}
+      ${curPays.length ? `<table class="table"><tbody>${curPays.map(payRowHTML).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>'}
       ${isAdmin ? `<p style="margin-top:8px;"><button class="link-btn" onclick="openLogHistoricalPayment('${escAttr(s.roll_no)}','${escAttr(s.name)}')">+ Log a missing/historical payment</button></p>` : ''}
 
       <div class="profile-section-title">Leave history (${leavesTaken} completed)</div>
-      ${leaveHistory && leaveHistory.length ? `<table class="table"><tbody>${leaveHistory.map(l=>`<tr><td data-label="Status"><span class="badge badge-${leaveBadgeClass(l.status)}">${l.is_permanent?(l.status==='out'?'Permanent exit · OUT':'Permanent exit · pending'):esc(l.status)}</span></td><td data-label="Token" class="mono muted">${esc(l.token||'—')}</td><td data-label="Reason" class="muted">${esc(l.reason||'')}</td><td data-label="Granted by" class="muted">${esc(l.granted_by_name||'')}</td><td data-label="Out / In" class="muted">${leaveTimesHTML(l)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No leave records.</p>'}
+      ${curLeaves.length ? `<table class="table"><tbody>${curLeaves.map(leaveRowHTML).join('')}</tbody></table>` : '<p class="muted">No leave records.</p>'}
 
-      <div class="profile-section-title">Attendance${(attendanceHistory&&attendanceHistory.some(a=>a.att_date===localDateStr()))? ' · <span class="text-paid">Marked present today</span>' : ' · <span class="text-due">Not marked today</span>'}</div>
-      ${attendanceHistory && attendanceHistory.length ? `<table class="table"><tbody>${attendanceHistory.map(a=>`<tr><td data-label="Date" class="mono">${esc(a.att_date)}</td><td data-label="Marked by" class="muted">${esc(a.marked_by_name||'')}</td><td data-label="Time" class="muted">${fmtTime(a.created_at)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">No attendance recorded yet.</p>'}
+      <div class="profile-section-title">Attendance${(curAtt.some(a=>a.att_date===localDateStr()))? ' · <span class="text-paid">Marked present today</span>' : ' · <span class="text-due">Not marked today</span>'}</div>
+      ${curAtt.length ? `<table class="table"><tbody>${curAtt.map(attRowHTML).join('')}</tbody></table>` : '<p class="muted">No attendance recorded yet.</p>'}
+      ${oldSectionHTML}
 
       ${isAdmin ? `
       <div class="profile-section-title">Student QR</div>
