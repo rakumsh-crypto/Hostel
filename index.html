@@ -121,6 +121,27 @@ a{color:var(--primary);}
   .main{padding:16px;}
 }
 
+/* Rooms */
+.room-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px;}
+.room-box{border:1px solid var(--border); background:var(--surface); border-radius:12px; padding:12px; cursor:pointer; text-align:left; font:inherit; color:inherit;}
+.room-box:hover{border-color:var(--primary);}
+.room-box b{font-size:16px;}
+.room-bar{height:6px; border-radius:4px; background:var(--border); margin:8px 0 6px; overflow:hidden;}
+.room-bar i{display:block; height:100%; background:var(--green);}
+.room-box.full .room-bar i{background:var(--amber);}
+.room-box.over .room-bar i{background:var(--red);}
+.room-box small{color:var(--ink-soft); font-size:12px;}
+.nav-extra{display:contents;}
+.nav-more-btn{display:none;}
+@media (max-width:760px){
+  .sidebar{position:fixed; bottom:0; left:0; right:0; z-index:40; padding:0; flex-direction:row; justify-content:space-around; overflow:visible; box-shadow:0 -4px 16px rgba(16,24,40,.15);}
+  .sidebar .nav-item{flex:1 1 0; justify-content:center; padding:13px 2px; font-size:12.5px; border-bottom:3px solid transparent; border-left:none;}
+  .nav-more-btn{display:flex;}
+  .nav-extra{display:none;}
+  .sidebar.more-open .nav-extra{display:grid; grid-template-columns:1fr 1fr; position:fixed; bottom:50px; left:0; right:0; background:var(--ink); padding:8px; gap:4px; box-shadow:0 -8px 20px rgba(16,24,40,.25); max-height:60vh; overflow-y:auto;}
+  .sidebar.more-open .nav-extra .nav-item{flex:none; justify-content:flex-start; padding:12px; border-radius:8px; border-bottom:none; font-size:14px;}
+  .app-shell .main-col{padding-bottom:58px;}
+}
 .acc-shell{display:flex; flex-direction:column; min-height:100vh;}
 .acc-tabs{display:flex; gap:4px; padding:0 26px; background:var(--surface); border-bottom:1px solid var(--border); overflow-x:auto;}
 .tab-btn{background:none; border:none; padding:13px 16px; font-size:13.5px; color:var(--ink-soft); cursor:pointer; border-bottom:3px solid transparent; white-space:nowrap; font-weight:600;}
@@ -508,7 +529,7 @@ const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
 const ID_CARD_DEFAULT_ADDRESS = 'Hasadih (Masaurhi) Patna';
-
+  
 let state = {
   view:'loading', sbUrl:null, sbAnonKey:null, user:null,
   students:[], accounts:[], activity:[], leaves:[], batches:[],
@@ -522,7 +543,7 @@ let state = {
   loginRequests:[], myLoginRequestId:null,
   attDate:null, attListView:false, attListSearch:'',
   openAssignmentId:null, openAssignmentName:null,
-  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:''
+  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:'', roomCaps:{}, roomCapsLoaded:false, roomOpen:'', roomView:'all', navMore:false
 };
 let session = null;
 let html5QrCode = null;
@@ -1549,29 +1570,29 @@ function renderTopbar(){
 /* ============================================================
    ADMIN SHELL
    ============================================================ */
+const NAV_PRIMARY = 4;
+function navHTML(items, current, setter){
+  // items: [[key,label,badgeHTML]]. First NAV_PRIMARY stay in the bar on phones; the rest sit under "More".
+  const btn=(it)=>`<button class="nav-item ${current===it[0]?'active':''}" onclick="${setter}('${it[0]}')">${it[1]}${it[2]||''}</button>`;
+  const extra=items.slice(NAV_PRIMARY), inExtra=extra.some(it=>it[0]===current);
+  return `<nav class="sidebar ${state.navMore?'more-open':''}">
+      <div class="brand"><div class="brand-mark">H</div><div class="brand-text">Hostel<br>Register</div></div>
+      ${items.slice(0,NAV_PRIMARY).map(btn).join('')}
+      <button class="nav-item nav-more-btn ${inExtra||state.navMore?'active':''}" onclick="state.navMore=!state.navMore;update()">${state.navMore?'✕ Close':'☰ More'}</button>
+      <div class="nav-extra">${extra.map(btn).join('')}</div>
+    </nav>`;
+}
 function renderAdminShell(){
   const pendingCount = state.loginRequests.filter(r=>r.status==='pending').length;
   return `<div class="app-shell">
-    <nav class="sidebar">
-      <div class="brand"><div class="brand-mark">H</div><div class="brand-text">Hostel<br>Register</div></div>
-      <button class="nav-item ${state.adminTab==='dashboard'?'active':''}" onclick="setAdminTab('dashboard')">Dashboard</button>
-      <button class="nav-item ${state.adminTab==='students'?'active':''}" onclick="setAdminTab('students')">Students</button>
-      <button class="nav-item ${state.adminTab==='leaves'?'active':''}" onclick="setAdminTab('leaves')">Leaves</button>
-      <button class="nav-item ${state.adminTab==='attendance'?'active':''}" onclick="setAdminTab('attendance')">Attendance</button>
-      <button class="nav-item ${state.adminTab==='assignments'?'active':''}" onclick="setAdminTab('assignments')">Assignments</button>
-      <button class="nav-item ${state.adminTab==='books'?'active':''}" onclick="setAdminTab('books')">Book Distribution</button>
-      <button class="nav-item ${state.adminTab==='transactions'?'active':''}" onclick="setAdminTab('transactions')">Transactions</button>
-      <button class="nav-item ${state.adminTab==='staff'?'active':''}" onclick="setAdminTab('staff')">Staff</button>
-      <button class="nav-item ${state.adminTab==='requests'?'active':''}" onclick="setAdminTab('requests')">Requests ${pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''}</button>
-      <button class="nav-item ${state.adminTab==='devices'?'active':''}" onclick="setAdminTab('devices')">Devices</button>
-      <button class="nav-item ${state.adminTab==='activity'?'active':''}" onclick="setAdminTab('activity')">Activity Log</button>
-    </nav>
+    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['transactions','Transactions'],['rooms','Rooms'],['attendance','Attendance'],['assignments','Assignments'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
     <div class="main-col">
       ${renderTopbar()}
       <main class="main">
         ${ state.adminTab==='dashboard'?renderDashboardTab():
            state.adminTab==='students'?renderStudentsTab():
            state.adminTab==='leaves'?renderLeavesTab():
+           state.adminTab==='rooms'?renderRoomsTab():
            state.adminTab==='attendance'?renderAttendanceTab():
            state.adminTab==='assignments'?renderAssignmentsTab():
            state.adminTab==='books'?renderBooksTab():
@@ -1586,10 +1607,11 @@ function renderAdminShell(){
 }
 function setAdminTab(tab){
   if (state.adminTab==='attendance' && state.scanning) stopCamera();
-  state.adminTab=tab; state.search=''; state.scanning=false;
+  state.adminTab=tab; state.search=''; state.scanning=false; state.navMore=false;
   if(tab!=='books')resetBookView();
   update();
   if (tab==='leaves') loadLeaves().then(update);
+  if (tab==='rooms') loadRoomCaps().then(update);
   if (tab==='students') loadAssignments().then(update);
   if (tab==='books') loadBookCampaigns().then(update);
   if (tab==='requests') loadLoginRequests().then(update);
@@ -1597,16 +1619,89 @@ function setAdminTab(tab){
   if (tab==='attendance'){ if (!state.attDate) state.attDate = localDateStr(); loadAttendanceForDate(state.attDate).then(list=>{ state._attendanceList=list; update(); }); }
 }
 
+/* ============================================================
+   ROOMS — capacity stored as ONE json row in app_settings ('room_caps'); occupancy is computed from students.room.
+   ============================================================ */
+async function loadRoomCaps(){
+  try{
+    const rows=await sbSelect('app_settings','?key=eq.room_caps&select=value&limit=1');
+    state.roomCaps = rows&&rows[0]?(JSON.parse(rows[0].value)||{}):{};
+  }catch(e){ state.roomCaps = state.roomCaps||{}; }
+  state.roomCapsLoaded=true;
+}
+async function saveRoomCaps(){
+  await sbUpsert('app_settings',{key:'room_caps',value:JSON.stringify(state.roomCaps)},'key');
+}
+function roomData(){
+  const by={};
+  (state.students||[]).filter(x=>!x.archived&&canViewStudent(x)).forEach(x=>{ const r=String(x.room||'').trim(); if(!r)return; (by[r]=by[r]||[]).push(x); });
+  const keys=new Set([...Object.keys(by),...Object.keys(state.roomCaps||{})]);
+  return [...keys].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(r=>({room:r,cap:Number((state.roomCaps||{})[r])||0,list:by[r]||[]}));
+}
+async function setRoomCap(room,val){
+  if(state.user.role!=='admin')return;
+  const n=Math.max(0,parseInt(val,10)||0);
+  const before=state.roomCaps[room];
+  if(n>0) state.roomCaps[room]=n; else delete state.roomCaps[room];
+  try{ await saveRoomCaps(); toast('Saved.','success'); }catch(e){ if(before===undefined)delete state.roomCaps[room]; else state.roomCaps[room]=before; toast(e.message||'Could not save','error'); }
+  update();
+}
+function addRoomCap(){
+  const r=(document.getElementById('room-new-name')?.value||'').trim();
+  const c=document.getElementById('room-new-cap')?.value;
+  if(!r||!(parseInt(c,10)>0)){ toast('Enter a room number and capacity.','error'); return; }
+  setRoomCap(r,c);
+}
+function bulkRoomCap(){
+  const v=document.getElementById('room-bulk-cap')?.value;
+  const n=parseInt(v,10); if(!(n>0)){ toast('Enter a capacity.','error'); return; }
+  const rooms=roomData().filter(x=>!x.cap).map(x=>x.room);
+  if(!rooms.length){ toast('Every room already has a capacity.','success'); return; }
+  confirmAction(`Set capacity ${n} for ${rooms.length} room(s) that have none yet?`,async()=>{
+    const old={...state.roomCaps}; rooms.forEach(r=>state.roomCaps[r]=n);
+    try{ await saveRoomCaps(); toast('Saved.','success'); }catch(e){ state.roomCaps=old; toast(e.message||'Could not save','error'); }
+    update();
+  });
+}
+function renderRoomsTab(){
+  const isAdmin=state.user.role==='admin';
+  if(!state.roomCapsLoaded && !state._roomLoading){ state._roomLoading=true; loadRoomCaps().then(()=>{state._roomLoading=false;update();}); }
+  const rooms=roomData();
+  const filt=state.roomView;
+  const status=r=>!r.cap?'nocap':r.list.length>r.cap?'over':r.list.length===r.cap?'full':'ok';
+  const shown=rooms.filter(r=>filt==='all'||(filt==='vacant'?(r.cap&&r.list.length<r.cap):filt==='full'?(status(r)==='full'||status(r)==='over'):true));
+  const totCap=rooms.reduce((a,r)=>a+r.cap,0), totIn=rooms.filter(r=>r.cap).reduce((a,r)=>a+Math.min(r.list.length,r.cap),0);
+  const open=rooms.find(r=>r.room===state.roomOpen);
+  return `<div class="card">
+    <div class="card-head"><h3>Rooms</h3><span class="muted">${totIn} / ${totCap} beds filled · ${Math.max(0,totCap-totIn)} vacant</span></div>
+    <div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      <select class="select-sm" onchange="state.roomView=this.value;update()">
+        <option value="all" ${filt==='all'?'selected':''}>All rooms</option><option value="vacant" ${filt==='vacant'?'selected':''}>With vacancy</option><option value="full" ${filt==='full'?'selected':''}>Full / over</option>
+      </select>
+    </div>
+    ${shown.length?`<div class="room-grid">${shown.map(r=>{const st=status(r),pct=r.cap?Math.min(100,Math.round(r.list.length/r.cap*100)):0;
+      return `<button class="room-box ${st==='full'?'full':st==='over'?'over':''}" onclick="state.roomOpen=${r.room===state.roomOpen?"''":`'${escAttr(r.room)}'`};update()">
+        <b>Room ${esc(r.room)}</b>
+        <div class="room-bar"><i style="width:${pct}%"></i></div>
+        <small>${r.cap?`${r.list.length} / ${r.cap} filled · ${r.list.length>r.cap?`<span class="text-due">${r.list.length-r.cap} over</span>`:`${r.cap-r.list.length} empty`}`:`${r.list.length} student${r.list.length===1?'':'s'} · no capacity set`}</small>
+      </button>`;}).join('')}</div>`:'<p class="muted">No rooms to show.</p>'}
+    ${open?`<div class="profile-section-title">Room ${esc(open.room)} — students</div>
+      ${isAdmin?`<div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;"><span class="muted">Capacity</span><input type="number" min="0" id="room-cap-edit" value="${open.cap||''}" style="width:80px;" /><button class="btn btn-secondary btn-sm" onclick="setRoomCap('${escAttr(open.room)}',document.getElementById('room-cap-edit').value)">Save</button></div>`:''}
+      ${open.list.length?`<table class="table"><tbody>${open.list.map(x=>`<tr style="cursor:pointer;" onclick="openStudentProfile('${escAttr(x.roll_no)}')"><td><b>${esc(x.name)}</b></td><td class="mono muted">${esc(x.roll_no)}</td><td class="muted">${esc(studentBatchLabels(x))}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Empty room.</p>'}`:''}
+    ${isAdmin?`<div class="profile-section-title">Set capacity</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <input id="room-new-name" placeholder="Room no." style="width:100px;" /><input id="room-new-cap" type="number" min="1" placeholder="Beds" style="width:80px;" />
+        <button class="btn btn-secondary btn-sm" onclick="addRoomCap()">Add / update</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+        <input id="room-bulk-cap" type="number" min="1" placeholder="Beds" style="width:80px;" />
+        <button class="btn btn-secondary btn-sm" onclick="bulkRoomCap()">Apply to all rooms without capacity</button>
+      </div>`:''}
+  </div>`;
+}
 function renderViewerShell(){
   return `<div class="app-shell">
-    <nav class="sidebar">
-      <div class="brand"><div class="brand-mark">H</div><div class="brand-text">Hostel<br>Register</div></div>
-      <button class="nav-item ${state.viewerTab==='dashboard'?'active':''}" onclick="setViewerTab('dashboard')">Dashboard</button>
-      <button class="nav-item ${state.viewerTab==='students'?'active':''}" onclick="setViewerTab('students')">Students</button>
-      <button class="nav-item ${state.viewerTab==='leaves'?'active':''}" onclick="setViewerTab('leaves')">Leaves</button>
-      <button class="nav-item ${state.viewerTab==='transactions'?'active':''}" onclick="setViewerTab('transactions')">Transactions</button>
-      <button class="nav-item ${state.viewerTab==='activity'?'active':''}" onclick="setViewerTab('activity')">Activity Log</button>
-    </nav>
+    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['transactions','Transactions'],['rooms','Rooms'],['activity','Activity Log']], state.viewerTab, 'setViewerTab')}
     <div class="main-col">
       ${renderTopbar()}
       <main class="main">
@@ -1614,6 +1709,7 @@ function renderViewerShell(){
         ${ state.viewerTab==='dashboard'?renderDashboardTab():
            state.viewerTab==='students'?renderStudentsTab():
            state.viewerTab==='leaves'?renderLeavesTab():
+           state.viewerTab==='rooms'?renderRoomsTab():
            state.viewerTab==='transactions'?renderTransactionsTab():
            renderActivityTab() }
       </main>
@@ -1621,8 +1717,9 @@ function renderViewerShell(){
   </div>${renderModal()}${renderToast()}${renderLightbox()}`;
 }
 function setViewerTab(tab){
-  state.viewerTab=tab; state.search='';
+  state.viewerTab=tab; state.search=''; state.navMore=false;
   update();
+  if (tab==='rooms') loadRoomCaps().then(update);
   if (tab==='students') loadAssignments().then(update);
   if (tab==='books') loadBookCampaigns().then(update);
   if (tab==='leaves') loadLeaves().then(update);
