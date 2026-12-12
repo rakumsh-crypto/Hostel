@@ -503,12 +503,10 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
-
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
 const ID_CARD_DEFAULT_ADDRESS = 'Hasadih (Masaurhi) Patna';
-
 
 let state = {
   view:'loading', sbUrl:null, sbAnonKey:null, user:null,
@@ -3360,6 +3358,7 @@ async function loadVerifyCounts(){
 }
 function payVerifyBadge(p, interactive){
   if(!canSeeVerify() || !p || p.payment_method==='discount') return '';
+  if(p.prev_term) return '<span class="muted" style="font-size:11px;margin-left:6px;white-space:nowrap;" title="Paid before re-admission — not part of verification">prev. term</span>';
   const ok=!!p.verified_at, isAdmin=state.user.role==='admin';
   const info=ok?`Verified ${fmtTime(p.verified_at)}${p.verified_by_name?' by '+p.verified_by_name:''}${p.verified_source?' · '+p.verified_source:''}`:'Not verified yet';
   if(interactive && isAdmin) return `<button class="ver-badge ${ok?'ver-ok':'ver-no'}" title="${esc(info)} — click to ${ok?'remove the tick':'mark verified'}" onclick="event.stopPropagation();toggleVerify('${escAttr(p.id)}',${ok})">${ok?'✓':'?'}</button>`;
@@ -4405,7 +4404,7 @@ function renderTransactionsTab(){
   const q=(state.txnSearch||'').trim().toLowerCase();
   const filtered = filterByDate(byView.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.txnDateFrom, state.txnDateTo, 'created_at')
     .filter(p=>!q||[p.txn_ref,p.transaction_uid,p.bank_name,p.note,p.payment_method,p.recorded_by_name,p.amount,p.students?.name,p.students?.roll_no].some(v=>String(v??'').toLowerCase().includes(q)))
-    .filter(p=>!canSeeVerify()||state.txnVerify==='all'||(p.payment_method==='discount'?false:(state.txnVerify==='yes'?!!p.verified_at:!p.verified_at)))
+    .filter(p=>!canSeeVerify()||state.txnVerify==='all'||((p.payment_method==='discount'||p.prev_term)?false:(state.txnVerify==='yes'?!!p.verified_at:!p.verified_at)))
     .filter(p=>!state.txnReceiver||(state.txnReceiver==='none'?(!p.received_by_id&&p.payment_method!=='discount'):p.received_by_id===state.txnReceiver));
   const total = filtered.reduce((s,p)=>s+(p.amount||0),0);
   const cappedWarning = state._allPayments.length>=1000 ? `<p class="muted" style="color:var(--amber);">⚠ Showing the most recent 1000 matching transactions — narrow the date range above to see everything in a busy period.</p>` : '';
