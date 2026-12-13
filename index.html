@@ -2733,7 +2733,7 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
     }
     // Student INSERT/UPDATE is complete here. Never imply the record failed to save
     // if a separate optional photo, membership, payment or audit request fails.
-    try{await saveStudentMemberships(row.id,selectedBatchIds,payload.batch_id);}
+    if(!readmit||selectedBatchIds.some(id=>id!==payload.batch_id)) try{await saveStudentMemberships(row.id,selectedBatchIds,payload.batch_id);}
     catch(e){warnings.push('Batch memberships: '+e.message);}
     if(photoFile){
       try{
