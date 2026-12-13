@@ -2709,12 +2709,12 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
     let row;
     if(readmit){
       // bring the archived student back (new term, fee_paid = 0), then save any edited details on the SAME record
-      await sbRpc('readmit_student',{p_roll_no:readmit.roll_no,p_new_roll_no:rollNo,p_batch_id:payload.batch_id,p_fee_mode:payload.fee_mode,p_fee_total:payload.fee_total});
-      const upd=await sbUpdate('students',`?id=eq.${encodeURIComponent(readmit.id)}`,Object.assign({},payload));
-      row=upd&&upd[0];
-      if(!row?.id)throw new Error('Re-admitted, but the details could not be updated — open the student and edit them.');
-      mergeStudentRow(row);
+      const det=Object.assign({},payload); delete det.batch_id; delete det.fee_mode; delete det.fee_total;
+      await sbRpc('readmit_student',{p_roll_no:readmit.roll_no,p_new_roll_no:rollNo,p_batch_id:payload.batch_id,p_fee_mode:payload.fee_mode,p_fee_total:payload.fee_total,p_details:det});
       savedStudent=true;
+      const rows=await sbSelect('students',`?id=eq.${encodeURIComponent(readmit.id)}&select=*&limit=1`);
+      row=rows&&rows[0]||{id:readmit.id};
+      if(rows&&rows[0])mergeStudentRow(rows[0]);
     }else if(!originalRollNo){
       payload.fee_paid=0;
       const inserted=await sbInsert('students',Object.assign({roll_no:rollNo},payload));
