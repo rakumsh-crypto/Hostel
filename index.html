@@ -3816,8 +3816,15 @@ function canSeeVerify(){ return !!(state.verifyOn && state.user && (state.user.r
 async function loadVerifyCounts(){
   if(!(state.user && (state.user.role==='admin' || canDo('view_all_transactions')))) return;
   try{
-    const rows=await sbRpc('payment_verify_counts',{});
-    const m={}; (rows||[]).forEach(r=>{ m[r.student_id]={t:r.total,v:r.verified}; });
+    // page through the result: the server returns at most 1000 rows per request, and students beyond that
+    // used to be silently missing (so they never matched "all payments verified")
+    const rows=[];
+    for(let off=0; off<50000; off+=1000){
+      const page=await sbRequest(`/rpc/payment_verify_counts?order=student_id&limit=1000&offset=${off}`,{method:'POST',body:{}});
+      if(!Array.isArray(page)) throw new Error('bad response');
+      rows.push(...page); if(page.length<1000) break;
+    }
+    const m={}; rows.forEach(r=>{ m[r.student_id]={t:r.total,v:r.verified}; });
     state.verifyCounts=m; state.verifyOn=true;
   }catch(e){ state.verifyOn=false; } // migration-v27 not applied yet → hide all verification UI
 }
@@ -4912,6 +4919,7 @@ async function createBookDistribution(){
 }
 function openBookEligibilityModal(id){
   const book=bookCampaignById(id);if(!book||!canManageBooks())return;
+  loadVerifyCounts().then(()=>{ if(state.modal?.type==='bookEligibility') update(); });   // always judge on fresh verification data
   const r=bookRule(id);state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[],minPaid:r?String(r.min):'',paidFilter:r?'meets':'all',onlyVerified:!!(r&&r.verified),onlyFull:!!(r&&r.full)};update();
 }
 function bookEligibilityModalHTML(m){
@@ -4929,6 +4937,8 @@ function bookEligibilityModalHTML(m){
       <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyFull?'checked':''} onchange="state.modal.onlyFull=this.checked;update()" /> Fully paid</label>
       ${canSeeVerify()?`<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyVerified?'checked':''} onchange="state.modal.onlyVerified=this.checked;update()" /> All payments verified ✓</label>`:''}
       <select class="select-sm" onchange="state.modal.paidFilter=this.value;update()"><option value="all" ${m.paidFilter==='all'?'selected':''}>Everyone</option><option value="meets" ${m.paidFilter==='meets'?'selected':''}>Paid enough</option><option value="below" ${m.paidFilter==='below'?'selected':''}>Not paid enough</option></select></div>
+    ${m.onlyVerified?(()=>{ const pool=state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id)); let none=0,part=0; pool.forEach(s=>{ const c=(state.verifyCounts||{})[s.id]; if(!c||!c.t) none++; else if(c.v<c.t) part++; });
+      return `<p class="muted" style="font-size:12px;margin:8px 0 0;">Verified filter hides <b>${part}</b> student(s) with some payments still unverified and <b>${none}</b> with no cash/online payment on record (e.g. only a discount / "mark full paid"). Verification data is refreshed each time this window opens.</p>`; })():''}
     <div class="book-filters" style="margin:10px 0 0"><button class="link-btn" onclick="selectBookEligibleShown(true)">Select all shown (${candidates.length})</button><button class="link-btn" onclick="selectBookEligibleShown(false)">Clear shown</button></div>
     <div class="book-eligible-list">${candidates.length?candidates.map(s=>`<label class="book-check-row">
       <input type="checkbox" ${chosen.has(s.id)?'checked':''} onchange="toggleBookEligibility('${escAttr(s.id)}',this.checked)" />
