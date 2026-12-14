@@ -5013,11 +5013,13 @@ function exportBookList(){
   const book=bookCampaignById(state.bookOpenId); if(!book)return;
   const q=(state.bookSearch||'').trim().toLowerCase();
   const rows=(state.bookRecipients||[]).filter(r=>(state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
-  const head=['RollNo','Name','Room','Status','GivenAt','GivenBy','FeeTotal','Paid','Due','PaymentsVerified'];
+  const head=['RollNo','Name','StudentMobile','GuardianMobile','Room','Status','GivenAt','GivenBy','FeeTotal','Paid','Due','PaymentsVerified'];
   const lines=[head.join(',')].concat(rows.map(r=>{
     const st=state.students.find(x=>x.id===r.student_id)||{}; const c=(state.verifyCounts||{})[r.student_id];
     const tot=Number(st.fee_total)||0, paid=Number(st.fee_paid)||0;
-    return [csvEscape(r.roll_no),csvEscape(r.name),csvEscape(r.room||''),r.given_at?'Given':'Pending',csvEscape(r.given_at?fmtTime(r.given_at):''),csvEscape(r.given_by_name||''),tot,paid,Math.max(0,tot-paid),c?`${c.v}/${c.t}`:''].join(',');
+    const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone)); const isStu=c=>/student|self/i.test(c.label||'');
+    const sp=(cs.find(isStu)||{}).phone||'', gp=(cs.find(c=>!isStu(c))||{}).phone||'';
+    return [csvEscape(r.roll_no),csvEscape(r.name),csvTextCell(sp),csvTextCell(gp),csvEscape(r.room||''),r.given_at?'Given':'Pending',csvEscape(r.given_at?fmtTime(r.given_at):''),csvEscape(r.given_by_name||''),tot,paid,Math.max(0,tot-paid),c?`${c.v}/${c.t}`:''].join(',');
   }));
   downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}.csv`,'text/csv');
 }
