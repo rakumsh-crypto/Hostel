@@ -294,6 +294,12 @@ a{color:var(--primary);}
 .modal-overlay{position:fixed; inset:0; background:rgba(20,22,35,.5); display:flex; align-items:center; justify-content:center; padding:16px; z-index:50;}
 .modal{background:var(--surface); border-radius:18px; padding:28px; width:100%; max-width:440px; max-height:90vh; overflow-y:auto; box-shadow:0 16px 48px rgba(0,0,0,.25);}
 .modal-lg{max-width:640px;}
+.sf-head{position:sticky; top:-28px; margin:-28px -28px 14px; padding:18px 28px 10px; background:var(--surface); z-index:5; border-bottom:1px solid var(--border);}
+.sf-head h3{margin:0 0 8px;}
+.sf-chips{display:flex; gap:6px; overflow-x:auto; padding-bottom:2px;}
+.sf-chips button{flex:none; border:1px solid var(--border); background:var(--input-bg); color:var(--ink); border-radius:999px; padding:6px 12px; font-size:13px; font-weight:600; cursor:pointer;}
+.sf-actions{position:sticky; bottom:-28px; margin:18px -28px -28px; padding:12px 28px; background:var(--surface); border-top:1px solid var(--border); z-index:5;}
+@media (max-width:480px){ .sf-head{top:-20px; margin:-20px -20px 14px; padding:14px 20px 8px;} .sf-actions{bottom:-20px; margin:18px -20px -20px; padding:10px 20px;} }
 .modal-sm{max-width:340px;}
 .modal h3{margin-bottom:18px;}
 .modal h4{margin:16px 0 8px; font-size:14px;}
@@ -1651,6 +1657,7 @@ function setAdminTab(tab){
 }
 
 const croppedFiles=new WeakSet();
+function sfJump(id){ const el=document.getElementById(id); if(!el)return; if(el.tagName==='DETAILS')el.open=true; el.scrollIntoView({behavior:'smooth',block:'start'}); }
 function docChosen(inpId,nameId){
   const inp=document.getElementById(inpId); const f=inp?.files?.[0]; const n=document.getElementById(nameId);
   if(n) n.textContent=f?('✓ '+(f.name||'image')):'';
@@ -2761,10 +2768,11 @@ function studentFormModalHTML(existing, contacts){
   const initialFeeAmount=s.fee_total!=null?s.fee_total:(primaryBatch?.onetime_fee_amount??'');
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()">
     <div class="modal modal-lg">
-      <h3>${readmit?'Re-admit student':existing?'Edit student':'Add student'}</h3>
+      <div class="sf-head"><h3>${readmit?'Re-admit student':existing?'Edit student':'Add student'}</h3>
+        <div class="sf-chips"><button type="button" onclick="sfJump('sf-basic')">Basic</button><button type="button" onclick="sfJump('sf-contacts')">Contacts</button><button type="button" onclick="sfJump('sf-address')">Address</button><button type="button" onclick="sfJump('sf-aadhaar')">Aadhaar</button><button type="button" onclick="sfJump('sf-fees')">Fees</button></div></div>
       ${readmit?`<div class="card" style="margin-bottom:12px;background:var(--amber-soft,#FFF4D6);"><b>Re-admitting ${esc(s.name)} (${esc(s.roll_no)})</b><div class="muted" style="margin-top:4px;">Old details${s.photo_path?' and photo':''} are loaded — check and update anything that changed. You can keep the same roll number or type a <b>new roll number</b> (a new roll means the old printed QR stops working and a new one must be printed). Choose the <b>new batch</b> and fee for this term. The fee starts again from ₹0 paid; old payments stay in their history.${readmit.__dues>0?` <b style="color:var(--red,#c0392b);">⚠ They left with ₹${readmit.__dues} unpaid.</b>`:''}${String(readmit.archived_reason||'').startsWith('permanent')?' <b style="color:var(--red,#c0392b);">⚠ Marked as a permanent exit.</b>':''}</div></div>`:''}
       ${!existing?readmitBoxHTML():''}
-      <div class="photo-row">
+      <div class="photo-row" id="sf-basic">
         <div class="photo-preview" id="photo-preview-holder">${initials(s.name||'?')}</div>
         <div><label style="margin-bottom:4px;">Photo (optional)</label><input type="file" id="f-photo" accept="image/*" onchange="photoChosen(this)" />
           <div style="margin-top:6px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;"><button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('f-photo-cam').click()">📷 Take photo</button><small id="f-photo-name" class="muted"></small></div>
@@ -2793,7 +2801,7 @@ function studentFormModalHTML(existing, contacts){
       <h4>Additional batches</h4>
       <div class="batch-checklist" id="f-extra-batches">${availableBatches().map(b=>`<label><input type="checkbox" data-student-batch="${esc(b.id)}" ${(memberBatchIds(s).includes(b.id)||primaryId===b.id)?'checked':''} ${primaryId===b.id?'disabled':''} />${esc(b.name)}${primaryId===b.id?' (primary)':''}</label>`).join('')||'<span class="muted">No accessible batches.</span>'}</div>
       <hr class="section-divider" />
-      <details class="fold" ${(s.addr_village_town||s.addr_po||s.addr_ps||s.addr_district||s.addr_state||s.addr_pin)?'open':''}>
+      <details class="fold" id="sf-address" ${(s.addr_village_town||s.addr_po||s.addr_ps||s.addr_district||s.addr_state||s.addr_pin)?'open':''}>
         <summary>Address <span class="muted">(optional)</span></summary>
         <div class="form-grid two-col" style="margin-top:10px;">
           <label>Village / Town<input id="f-addr-village" value="${esc(s.addr_village_town||'')}" placeholder="Village or town name" /></label>
@@ -2804,7 +2812,7 @@ function studentFormModalHTML(existing, contacts){
           <label>PIN code<input id="f-addr-pin" value="${esc(s.addr_pin||'')}" placeholder="6-digit PIN" maxlength="6" /></label>
         </div>
       </details>
-      <details class="fold" ${(s.aadhaar_front||s.aadhaar_back)?'open':''}>
+      <details class="fold" id="sf-aadhaar" ${(s.aadhaar_front||s.aadhaar_back)?'open':''}>
         <summary>Aadhaar card <span class="muted">(optional · stored privately, viewed only by permitted staff)</span></summary>
         <div class="form-grid two-col" style="margin-top:10px;">
           ${['front','back'].map(sd=>`<div class="doc-pick"><b>${sd==='front'?'Front':'Back'}</b> ${s['aadhaar_'+sd]?'<span class="text-paid" style="font-size:12px;">✓ on file — choose a new image to replace</span>':''}
@@ -2814,12 +2822,12 @@ function studentFormModalHTML(existing, contacts){
         </div>
       </details>
       <hr class="section-divider" />
-      <p class="muted" style="margin:0 0 8px; font-weight:700;">Contact numbers</p>
+      <p class="muted" id="sf-contacts" style="margin:0 0 8px; font-weight:700;">Contact numbers</p>
       
       <div id="contacts-holder">${contactRowsHTML(contacts)}</div>
       <button type="button" class="link-btn" onclick="addContactRow()">+ Add another contact</button>
       <hr class="section-divider" />
-      <div class="form-grid two-col">
+      <div class="form-grid two-col" id="sf-fees">
         <label>Fee mode<select id="f-feemode" onchange="applyBatchFeeAmount()">
           <option value="onetime" ${(s.fee_mode||'onetime')==='onetime'?'selected':''}>One-time</option>
           <option value="monthly" ${s.fee_mode==='monthly'?'selected':''}>Monthly</option>
@@ -2841,7 +2849,7 @@ function studentFormModalHTML(existing, contacts){
         ${hasBankAccounts()?'':'<label>Bank<input id="f-paybank" /></label>'}
         ${receiverField('f-recv-bank','bank','',false)}
       </div>` : ''}
-      <div class="modal-actions">
+      <div class="modal-actions sf-actions">
         <button class="btn btn-ghost" onclick="closeModal()">${existing?'Cancel':'Done adding students'}</button>
         <button class="btn btn-primary" id="student-save-btn" onclick="submitStudentForm()">${readmit?'Re-admit student':existing?'Save changes':'Add student'}</button>
       </div>
@@ -4758,7 +4766,8 @@ function bookRule(id){ return (state.bookRules||{})[id]||null; }
 function bookPaid(s){ return Number(s.fee_paid)||0; }
 // needVerified = strict mode: the student must have at least one cash/online payment and ALL of them verified ✓
 function bookAllVerified(s){ const c=(state.verifyCounts||{})[s.id]; return !!(state.verifyOn && c && c.t>0 && c.v>=c.t); }
-function bookMeetsRule(s,min,needVerified){ return bookPaid(s)>=Number(min||0) && (!needVerified || bookAllVerified(s)); }
+function bookFullPaid(s){ const t=Number(s.fee_total)||0; return t>0 && bookPaid(s)>=t; }
+function bookMeetsRule(s,min,needVerified,needFull){ return bookPaid(s)>=Number(min||0) && (!needVerified || bookAllVerified(s)) && (!needFull || bookFullPaid(s)); }
 let bookRuleBusy=false;
 // Marks every qualifying student eligible (only those not already on the list). Safe to run repeatedly.
 async function applyBookRule(bookId,silent){
@@ -4766,7 +4775,7 @@ async function applyBookRule(bookId,silent){
   if(!book||!rule||!canManageBooks()) return 0;
   const recs=await sbRpc('vga_book_recipients',{p_distribution_id:bookId});
   const have=new Set((recs||[]).map(r=>r.student_id));
-  const ids=state.students.filter(s=>bookAllowedStudent(s,book)&&!have.has(s.id)&&bookMeetsRule(s,rule.min,rule.verified)).map(s=>s.id);
+  const ids=state.students.filter(s=>bookAllowedStudent(s,book)&&!have.has(s.id)&&bookMeetsRule(s,rule.min,rule.verified,rule.full)).map(s=>s.id);
   if(!ids.length) return 0;
   const n=await sbRpc('vga_book_add_eligible',{p_distribution_id:bookId,p_student_ids:ids});
   if(!silent) toast(`${Number(n)||ids.length} student(s) met the payment rule and were marked eligible.`,'success');
@@ -4790,14 +4799,15 @@ async function saveBookRule(bookId){
   const raw=(document.getElementById('book-rule-min')?.value||'').trim();
   const auto=!!document.getElementById('book-rule-auto')?.checked;
   const verified=!!document.getElementById('book-rule-verified')?.checked;
+  const full=!!document.getElementById('book-rule-full')?.checked;
   try{
-    if(raw===''&&!verified){
+    if(raw===''&&!verified&&!full){
       await sbDelete('app_settings',`?key=eq.book_rule_${bookId}`);
       delete state.bookRules[bookId]; toast('Payment rule removed.','success'); update(); return;
     }
     const min=Math.max(0,parseFloat(raw)||0);
-    await sbUpsert('app_settings',{key:'book_rule_'+bookId,value:JSON.stringify({min,auto,verified})},'key');
-    state.bookRules[bookId]={min,auto,verified};
+    await sbUpsert('app_settings',{key:'book_rule_'+bookId,value:JSON.stringify({min,auto,verified,full})},'key');
+    state.bookRules[bookId]={min,auto,verified,full};
     toast('Payment rule saved.','success');
     if(auto){ const n=await applyBookRule(bookId,false); if(n){ await Promise.all([openBookCampaign(bookId),loadBookCampaigns()]); return; } }
     update();
@@ -4814,14 +4824,15 @@ function bookRuleCardHTML(book){
   const rule=bookRule(book.id), isAdmin=state.user?.role==='admin';
   const have=new Set((state.bookRecipients||[]).map(x=>x.student_id));
   let qualify=0, waiting=0;
-  if(rule){ state.students.forEach(s=>{ if(bookAllowedStudent(s,book)&&bookMeetsRule(s,rule.min,rule.verified)){ qualify++; if(!have.has(s.id)) waiting++; } }); }
+  if(rule){ state.students.forEach(s=>{ if(bookAllowedStudent(s,book)&&bookMeetsRule(s,rule.min,rule.verified,rule.full)){ qualify++; if(!have.has(s.id)) waiting++; } }); }
   return `<div class="card" style="margin-bottom:14px"><b>Payment rule</b>
     <p class="muted" style="margin:4px 0 8px">Students who have paid at least this amount are eligible for this book. (Paid total includes any discount / "mark full paid" credit.)</p>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input id="book-rule-full" type="checkbox" style="width:auto;" ${rule&&rule.full?'checked':''} ${isAdmin?'':'disabled'} /> <span><b>Fully paid</b> students only (no dues left)</span></label>
     <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input id="book-rule-verified" type="checkbox" style="width:auto;" ${rule&&rule.verified?'checked':''} ${isAdmin?'':'disabled'} /> <span>Strict: only students whose <b>all payments are verified ✓</b></span></label>
     <div class="manual-row"><input id="book-rule-min" class="manual-input" type="number" min="0" step="1" placeholder="Minimum paid ₹ (empty = no amount limit)" value="${rule?esc(rule.min):''}" ${isAdmin?'':'disabled'} />
       <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;"><input id="book-rule-auto" type="checkbox" style="width:auto;" ${rule&&rule.auto?'checked':''} ${isAdmin?'':'disabled'} /> Mark eligible automatically</label>
       ${isAdmin?`<button class="btn btn-primary" onclick="saveBookRule('${escAttr(book.id)}')">Save rule</button>`:''}</div>
-    ${rule?`<p class="muted" style="margin-top:8px">Rule: paid ≥ ${fmtMoney(rule.min)}${rule.verified?' and all payments verified ✓':''}${rule.auto?' · automatic':' · manual'} — <b>${qualify}</b> student(s) qualify${waiting?`, <b>${waiting}</b> not yet marked`:''}. ${waiting?`<button class="link-btn" onclick="applyBookRuleNow('${escAttr(book.id)}')">Mark them eligible now</button>`:''}</p>`:''}
+    ${rule?`<p class="muted" style="margin-top:8px">Rule: paid ≥ ${fmtMoney(rule.min)}${rule.full?' and fully paid':''}${rule.verified?' and all payments verified ✓':''}${rule.auto?' · automatic':' · manual'} — <b>${qualify}</b> student(s) qualify${waiting?`, <b>${waiting}</b> not yet marked`:''}. ${waiting?`<button class="link-btn" onclick="applyBookRuleNow('${escAttr(book.id)}')">Mark them eligible now</button>`:''}</p>`:''}
   </div>`;
 }
 
@@ -4863,7 +4874,9 @@ function renderBookDetail(){
   <h2>${esc(book.title)}</h2><p class="muted">${book.batch_id?esc(batchName(book.batch_id)):'All permitted batches'}</p>
   <div class="book-metrics"><div class="book-metric"><strong>${eligible}</strong><span>Eligible</span></div><div class="book-metric"><strong>${given}</strong><span>Given</span></div><div class="book-metric"><strong>${eligible-given}</strong><span>Pending</span></div></div>
   ${bookRuleCardHTML(book)}
-  <div class="toolbar"><button class="btn btn-primary" onclick="openBookEligibilityModal('${escAttr(book.id)}')">+ Select Eligible Students</button></div>
+  <div class="toolbar"><button class="btn btn-primary" onclick="openBookEligibilityModal('${escAttr(book.id)}')">+ Select Eligible Students</button>
+    <div class="toolbar-actions"><button class="btn btn-secondary" onclick="exportBookList()" ${eligible?'':'disabled'}>⬇ Download list</button>
+    <button class="btn btn-danger" onclick="revokeAllPending()" ${eligible-given>0?'':'disabled'}>Revoke all pending (${eligible-given})</button></div></div>
   <div class="card" style="margin-bottom:14px"><div class="book-filters">
     <input class="search-input" type="search" id="book-recipient-search" placeholder="Search name, roll or room" value="${esc(state.bookSearch||'')}" oninput="state.bookSearch=this.value;update()" />
     <select class="select-sm" onchange="state.bookStatus=this.value;update()"><option value="all" ${state.bookStatus==='all'?'selected':''}>All students</option><option value="pending" ${state.bookStatus==='pending'?'selected':''}>Pending</option><option value="given" ${state.bookStatus==='given'?'selected':''}>Given</option></select>
@@ -4899,7 +4912,7 @@ async function createBookDistribution(){
 }
 function openBookEligibilityModal(id){
   const book=bookCampaignById(id);if(!book||!canManageBooks())return;
-  const r=bookRule(id);state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[],minPaid:r?String(r.min):'',paidFilter:r?'meets':'all',onlyVerified:!!(r&&r.verified)};update();
+  const r=bookRule(id);state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[],minPaid:r?String(r.min):'',paidFilter:r?'meets':'all',onlyVerified:!!(r&&r.verified),onlyFull:!!(r&&r.full)};update();
 }
 function bookEligibilityModalHTML(m){
   const book=bookCampaignById(m.bookId);if(!book)return '';
@@ -4913,6 +4926,7 @@ function bookEligibilityModalHTML(m){
     <input id="book-eligibility-search" type="search" class="search-input" style="width:100%" placeholder="Search name, roll or room" value="${esc(m.query||'')}" oninput="setBookEligibilitySearch(this.value)" />
     <div class="book-filters" style="margin:10px 0 0"><span class="muted">Paid at least ₹</span>
       <input id="book-min-paid" type="number" min="0" class="search-input" style="min-width:110px;max-width:140px" placeholder="any" value="${esc(m.minPaid||'')}" oninput="state.modal.minPaid=this.value;update()" />
+      <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyFull?'checked':''} onchange="state.modal.onlyFull=this.checked;update()" /> Fully paid</label>
       ${canSeeVerify()?`<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyVerified?'checked':''} onchange="state.modal.onlyVerified=this.checked;update()" /> All payments verified ✓</label>`:''}
       <select class="select-sm" onchange="state.modal.paidFilter=this.value;update()"><option value="all" ${m.paidFilter==='all'?'selected':''}>Everyone</option><option value="meets" ${m.paidFilter==='meets'?'selected':''}>Paid enough</option><option value="below" ${m.paidFilter==='below'?'selected':''}>Not paid enough</option></select></div>
     <div class="book-filters" style="margin:10px 0 0"><button class="link-btn" onclick="selectBookEligibleShown(true)">Select all shown (${candidates.length})</button><button class="link-btn" onclick="selectBookEligibleShown(false)">Clear shown</button></div>
@@ -4927,6 +4941,7 @@ function bookCandidates(m,book,existing,q){
   const min=m.minPaid===''||m.minPaid==null?null:Number(m.minPaid);
   return state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id))
     .filter(s=>!m.onlyVerified||bookAllVerified(s))
+    .filter(s=>!m.onlyFull||bookFullPaid(s))
     .filter(s=>!q||[s.name,s.roll_no,s.room].some(v=>String(v||'').toLowerCase().includes(q)))
     .filter(s=>{ if(min==null||m.paidFilter==='all') return true; const ok=bookMeetsRule(s,min); return m.paidFilter==='meets'?ok:!ok; });
 }
@@ -4982,6 +4997,35 @@ function revokeBookGiven(studentId,name){
       try{await sbInsert('activity_log',{type:'book_revoke',roll_no:(state.bookRecipients||[]).find(x=>x.student_id===studentId)?.roll_no||'',details:`Book handover undone for ${name||''}`,by_name:state.user.name});}catch(e){}
       await Promise.all([openBookCampaign(id),loadBookCampaigns()]);toast('Handover undone — back to pending.','success');
     }catch(e){toast(e.message+' (run migration-v28.sql if you have not yet)','error');}
+  });
+}
+function exportBookList(){
+  const book=bookCampaignById(state.bookOpenId); if(!book)return;
+  const q=(state.bookSearch||'').trim().toLowerCase();
+  const rows=(state.bookRecipients||[]).filter(r=>(state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+  const head=['RollNo','Name','Room','Status','GivenAt','GivenBy','FeeTotal','Paid','Due','PaymentsVerified'];
+  const lines=[head.join(',')].concat(rows.map(r=>{
+    const st=state.students.find(x=>x.id===r.student_id)||{}; const c=(state.verifyCounts||{})[r.student_id];
+    const tot=Number(st.fee_total)||0, paid=Number(st.fee_paid)||0;
+    return [csvEscape(r.roll_no),csvEscape(r.name),csvEscape(r.room||''),r.given_at?'Given':'Pending',csvEscape(r.given_at?fmtTime(r.given_at):''),csvEscape(r.given_by_name||''),tot,paid,Math.max(0,tot-paid),c?`${c.v}/${c.t}`:''].join(',');
+  }));
+  downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}.csv`,'text/csv');
+}
+function revokeAllPending(){
+  if(!canManageBooks())return;
+  const id=state.bookOpenId, book=bookCampaignById(id); if(!book)return;
+  const pending=(state.bookRecipients||[]).filter(r=>!r.given_at).length;
+  if(!pending){toast('Nothing pending.','error');return;}
+  const rule=bookRule(id);
+  const warn=rule&&rule.auto?' Automatic marking is ON for this book, so it will be switched OFF — otherwise the same students would be added again.':'';
+  confirmAction(`Remove all ${pending} pending eligible student(s) from "${book.title}"? Students whose book is already given are NOT affected.${warn}`,async()=>{
+    try{
+      if(rule&&rule.auto){ try{ await sbUpsert('app_settings',{key:'book_rule_'+id,value:JSON.stringify(Object.assign({},rule,{auto:false}))},'key'); state.bookRules[id]=Object.assign({},rule,{auto:false}); }catch(e){} }
+      const n=await sbRpc('vga_book_remove_all_pending',{p_distribution_id:id});
+      try{await sbInsert('activity_log',{type:'book_revoke',roll_no:'',details:`Removed ${n} pending eligible student(s) from "${book.title}"`,by_name:state.user.name});}catch(e){}
+      await Promise.all([openBookCampaign(id),loadBookCampaigns()]);
+      toast(`${Number(n)||0} pending student(s) removed.`,'success');
+    }catch(e){toast(e.message+' (run migration-v35.sql if you have not yet)','error');}
   });
 }
 function removeBookEligibility(studentId){
