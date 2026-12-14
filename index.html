@@ -142,6 +142,17 @@ a{color:var(--primary);}
   .sidebar.more-open .nav-extra .nav-item{flex:none; justify-content:flex-start; padding:12px; border-radius:8px; border-bottom:none; font-size:14px;}
   .app-shell .main-col{padding-bottom:58px;}
 }
+.dues-list{display:flex;flex-direction:column;}
+.dues-row{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:12px 2px;border-bottom:1px solid var(--border);}
+.dues-main{cursor:pointer;min-width:0;display:flex;flex-direction:column;gap:2px;}
+.dues-main b{font-size:15px;overflow-wrap:anywhere;}
+.dues-main small{font-size:12.5px;}
+.dues-amt{font-weight:800;font-size:16px;color:var(--red);text-align:right;}
+.dues-actions{grid-column:1 / -1;display:flex;gap:8px;}
+.dues-btn{flex:1;text-align:center;padding:10px 8px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;border:1px solid transparent;}
+.dues-call{background:var(--primary-soft);color:var(--primary-dark);border-color:var(--primary-soft);}
+.dues-wa{background:#25D366;color:#fff;}
+@media (min-width:760px){.dues-row{grid-template-columns:1fr auto auto;}.dues-actions{grid-column:auto;}.dues-btn{flex:none;padding:8px 14px;}}
 .fold{border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin:8px 0; background:var(--surface);}
 .fold>summary{cursor:pointer; font-weight:700; font-size:14px; list-style:none;}
 .fold>summary::-webkit-details-marker{display:none;}
@@ -956,7 +967,7 @@ function activityLabel(t){
   return map[t]||t;
 }
 function capitalizeTab(t){
-  const map={ dashboard:'Dashboard', students:'Students', leaves:'Leaves', transactions:'Transactions', staff:'Staff', assignments:'Assignments', books:'Book Distribution', attendance:'Attendance',
+  const map={ dashboard:'Dashboard', dues:'Fee Dues', rooms:'Rooms', missing:'Missing Info', students:'Students', leaves:'Leaves', transactions:'Transactions', staff:'Staff', assignments:'Assignments', books:'Book Distribution', attendance:'Attendance',
     requests:'Login Requests', devices:'Devices', activity:'Activity Log', scan:'Scan', myactivity:'My Activity', gate:'Gate', roster:'Leave Roster' };
   return map[t]||t;
 }
@@ -1934,11 +1945,13 @@ function renderDuesTab(){
       <select class="select-sm" onchange="state.duesSort=this.value;update()"><option value="amount" ${state.duesSort==='amount'?'selected':''}>Highest due first</option><option value="name" ${state.duesSort==='name'?'selected':''}>Name A–Z</option></select>
       <button class="btn btn-secondary btn-sm" onclick="exportDues()">Download list</button>
     </div>
-    ${rows.length?`<table class="table"><tbody>${rows.slice(0,200).map(({s,due})=>{const ph=guardianPhone(s);
+    ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
       const msg=encodeURIComponent(`Dear Guardian, the hostel fee of ${s.name} (${s.roll_no}) has ${fmtMoney(due)} pending. Kindly pay at the earliest. Thank you.`);
-      return `<tr><td data-label="Student" style="cursor:pointer;" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><br><span class="mono muted">${esc(s.roll_no)}</span> <span class="muted">· Room ${esc(s.room||'—')}</span></td>
-        <td data-label="Due" class="text-due"><b>${fmtMoney(due)}</b></td>
-        <td data-label="Guardian">${ph?`<a class="btn btn-secondary btn-sm" href="tel:+${ph.length===10?'91'+ph:ph}">📞 Call</a> <a class="btn btn-secondary btn-sm" target="_blank" rel="noopener" href="https://wa.me/${ph.length===10?'91'+ph:ph}?text=${msg}">💬 WhatsApp</a>`:'<span class="muted">No number</span>'}</td></tr>`;}).join('')}</tbody></table>
+      return `<div class="dues-row">
+        <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}</small></div>
+        <div class="dues-amt">${fmtMoney(due)}</div>
+        <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a><a class="dues-btn dues-wa" target="_blank" rel="noopener" href="https://wa.me/${num}?text=${msg}">💬 WhatsApp</a>`:'<span class="muted" style="font-size:12px;">No guardian number</span>'}</div>
+      </div>`;}).join('')}</div>
       ${rows.length>200?`<p class="muted">Showing the top 200. Use the filters or Download list for the rest.</p>`:''}`:'<p class="muted">No dues. 🎉</p>'}
   </div>`;
 }
