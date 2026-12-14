@@ -568,7 +568,7 @@ let state = {
   loginRequests:[], myLoginRequestId:null,
   attDate:null, attListView:false, attListSearch:'',
   openAssignmentId:null, openAssignmentName:null,
-  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:'', duesMin:0, duesSort:'amount', dayRep:'', _dayRep:null, missField:'any', missShow:100, missBatch:'', roomCaps:{}, roomCapsLoaded:false, roomOpen:'', roomView:'all', navMore:false
+  theme:'light', fontSize:'normal', idCardAddress:'', idCardMobile:'', idCardWatermark:true, idPrintSide:'both', idPrintMirror:false, statusFilter:'all', roomFilter:'', studentAssignmentId:'', studentAssignmentReceipt:'any',_studentAssignmentRecords:null,_studentAssignmentsLoading:false, activityTypeFilter:'', activityFrom:'',activityTo:'', txnSearch:'', myTxnSearch:'', bookCampaigns:null, bookOpenId:null, bookRecipients:null, bookSearch:'', bookStatus:'all', bookBusy:false, dailyFrom:'', dailyTo:'', bookRules:{}, verifyCounts:{}, verifyOn:false, txnVerify:'all', receivers:[], receiversOn:false, txnReceiver:'', _coll:null, collFrom:'', collTo:'', attAbsent:false, duesMin:0, duesSort:'amount', dayRep:'', _dayRep:null, missField:'any', missShow:100, missBatch:'', roomCaps:{}, roomCapsLoaded:false, roomOpen:'', roomView:'all', navMore:false
 };
 let session = null;
 let html5QrCode = null;
@@ -802,6 +802,11 @@ function contactIconLabel(rawLabel){
 function toTitleCase(str){
   if (!str) return str;
   return str.trim().replace(/\s+/g,' ').toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m,sep,ch)=> sep+ch.toUpperCase());
+}
+// An accountant who has ONLY the "Take attendance" permission gets a stripped-down attendance screen.
+const ATT_OTHER_PERMS=['add_student','edit_student','record_payment','grant_leave','view_all_transactions','view_recycle_bin','manage_books','view_dues','view_aadhaar'];
+function isAttendanceOnly(){
+  return !!(state.user && state.user.role==='accountant' && hasPerm('take_attendance') && !ATT_OTHER_PERMS.some(k=>hasPerm(k)));
 }
 function hasPerm(p){ return !!(state.user && state.user.permissions && state.user.permissions[p]); }
 function canDo(p){ return state.user && (state.user.role==='admin' || (state.user.role==='accountant' && hasPerm(p))); }
@@ -3148,6 +3153,7 @@ function purgeStudent(rollNo){
    FULL STUDENT PROFILE (clickable anywhere, big photo)
    ============================================================ */
 function openStudentProfile(rollNo){
+  if(isAttendanceOnly()){ toast('Student profiles are not available to attendance-only accounts.','error'); return; }
   const s = state.students.find(x=>x.roll_no.toLowerCase()===rollNo.toLowerCase());
   if (!s || !canViewStudent(s)){ toast('Student is not in the selected batch.','error'); return; }
   state.modal = { type:'profile', student:s, payments:[], leaveHistory:[], attendanceHistory:[] };
@@ -4382,11 +4388,43 @@ function renderAttendanceTab(){
     <div class="stat-card stat-due"><div class="stat-num">${gs.femaleAbsent}</div><div class="stat-label">♀ Female absent</div></div>
   </div>
   
+  ${absentCardHTML(gs,dateStr)}
   <div class="toolbar">
     <div></div>
     <div class="toolbar-actions"><button class="btn btn-secondary" onclick="toggleAttListView()">${state.attListView?'Hide':'View'} present &amp; absent lists</button></div>
   </div>
   ${state.attListView ? renderAttSplitView(list, gs) : ''}`;
+}
+function absentGroups(gs){
+  const g={}; gs.absentList.forEach(st=>{ const r=String(st.room||'').trim()||'No room'; (g[r]=g[r]||[]).push(st); });
+  return Object.keys(g).sort((a,b)=>a==='No room'?1:b==='No room'?-1:a.localeCompare(b,undefined,{numeric:true})).map(r=>({room:r,list:g[r].sort((a,b)=>(a.name||'').localeCompare(b.name||''))}));
+}
+function absentText(gs,dateStr){
+  const grp=absentGroups(gs);
+  return `Absent on ${dateStr} (${gs.absentList.length})\n`+grp.map(x=>`\n${x.room==='No room'?'No room':'Room '+x.room} (${x.list.length}):\n`+x.list.map(st=>`- ${st.name} (${st.roll_no})`).join('\n')).join('\n');
+}
+function exportAbsent(dateStr){
+  const gs=computeAttendanceGenderStats((state._attendanceList||[]).filter(a=>visibleStudentIds().has(a.student_id)));
+  const lines=[['Date','Room','RollNo','Name','Gender','Batch'].join(',')];
+  absentGroups(gs).forEach(x=>x.list.forEach(st=>lines.push([dateStr,csvEscape(x.room),csvEscape(st.roll_no),csvEscape(st.name),csvEscape(st.gender||''),csvEscape(studentBatchLabels(st))].join(','))));
+  downloadTextFile(lines.join('\n'),`absent-${dateStr}.csv`,'text/csv');
+}
+async function copyAbsent(dateStr){
+  const gs=computeAttendanceGenderStats((state._attendanceList||[]).filter(a=>visibleStudentIds().has(a.student_id)));
+  try{ await navigator.clipboard.writeText(absentText(gs,dateStr)); toast('Absent list copied — paste it in WhatsApp.','success'); }
+  catch(e){ toast('Could not copy on this device. Use Download.','error'); }
+}
+function absentCardHTML(gs,dateStr){
+  const n=gs.absentList.length;
+  return `<div class="card" style="margin:14px 0;">
+    <div class="card-head"><h3>Absent list</h3><span class="${n?'text-due':'muted'}"><b>${n}</b> not marked · ${gs.maleOut+gs.femaleOut} on leave</span></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button class="btn btn-primary btn-sm" onclick="state.attAbsent=!state.attAbsent;update()">${state.attAbsent?'Hide':'Show'} by room</button>
+      <button class="btn btn-secondary btn-sm" onclick="copyAbsent('${dateStr}')">📋 Copy</button>
+      <button class="btn btn-secondary btn-sm" onclick="exportAbsent('${dateStr}')">Download</button>
+    </div>
+    ${state.attAbsent?(n?absentGroups(gs).map(x=>`<div style="margin-top:12px;"><b>${x.room==='No room'?'No room':'Room '+esc(x.room)}</b> <span class="muted">· ${x.list.length} absent</span><div class="muted" style="margin-top:2px;">${x.list.map(st=>`${esc(st.name)} <span class="mono">${esc(st.roll_no)}</span>`).join(' · ')}</div></div>`).join(''):'<p class="muted" style="margin-top:10px;">Everyone is marked or on leave. 🎉</p>'):''}
+  </div>`;
 }
 function toggleAttListView(){ state.attListView = !state.attListView; update(); }
 function onAttListSearch(v){ state.attListSearch=v; update(); }
@@ -5510,6 +5548,7 @@ function renderAccountRow(a){
       <label><input type="checkbox" ${perms.view_all_transactions?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_all_transactions',this.checked)" /> View all of a student's transactions</label>
       <label><input type="checkbox" ${perms.view_recycle_bin?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_recycle_bin',this.checked)" /> View recycle bin</label>
       <label><input type="checkbox" ${perms.edit_student?'checked':''} onchange="updatePermission('${escAttr(a.id)}','edit_student',this.checked)" /> Edit student details</label>
+      <label><input type="checkbox" ${perms.view_dues?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_dues',this.checked)" /> View fee dues &amp; call guardians</label>
       <label><input type="checkbox" ${perms.view_aadhaar?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_aadhaar',this.checked)" /> View Aadhaar images</label>
       <label><input type="checkbox" ${perms.manage_books?'checked':''} onchange="updatePermission('${escAttr(a.id)}','manage_books',this.checked)" /> Book distribution</label>
     </div>` : '<span class="muted">—</span>'}</td>
@@ -5659,9 +5698,17 @@ function revokeStaffDevice(userId, deviceId, staffName){
    ACCOUNTANT SHELL
    ============================================================ */
 function renderAccountantShell(){
+  if(isAttendanceOnly()){
+    if(state.accTab!=='attendance') state.accTab='attendance';
+    if(state._attendanceList==null && !window._attBoot){ window._attBoot=true; setTimeout(()=>{ window._attBoot=false; setAccTab('attendance'); },0); }
+    return `<div class="acc-shell">${renderTopbar()}
+    <main class="main acc-main">${renderAttendanceTab()}</main>
+  </div>${renderModal()}${renderToast()}${renderLightbox()}`;
+  }
   return `<div class="acc-shell">${renderTopbar()}
     ${(()=>{
       const t=[['scan','Scan'],['students','Students'],['leaves','Leaves'],['rooms','Rooms']];
+      if(canDo('view_dues'))t.push(['dues','Dues']);
       if(canDo('take_attendance'))t.push(['attendance','Attendance']);
       if(canDo('manage_books'))t.push(['books','Books']);
       if(canDo('edit_student'))t.push(['missing','Missing']);
@@ -5679,6 +5726,7 @@ function renderAccountantShell(){
       state.accTab==='leaves'?renderLeavesTab():
       (state.accTab==='missing'&&canDo('edit_student'))?renderMissingTab():
       state.accTab==='rooms'?renderRoomsTab():
+      (state.accTab==='dues'&&canDo('view_dues'))?renderDuesTab():
       renderMyActivityTab()
     }</main>
   </div>${renderModal()}${renderToast()}${renderLightbox()}`;
@@ -6117,7 +6165,7 @@ function quickScanModes(){
 function syncQuickScan(){
   const root=document.getElementById('quick-scan-root');if(!root)return;
   // Registration and student editing need an unobstructed Save/Cancel area.
-  if(state.view!=='app'||!state.user||state.modal?.type==='studentForm'){
+  if(state.view!=='app'||!state.user||state.modal?.type==='studentForm'||isAttendanceOnly()){
     if(quickScan.open)void closeQuickScan();
     root.innerHTML='';return;
   }
