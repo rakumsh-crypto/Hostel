@@ -354,6 +354,10 @@ a{color:var(--primary);}
 #qr-reader{width:100%; height:100%;}
 .frame-corners{position:absolute; inset:14px; border:2px solid rgba(255,255,255,.65); border-radius:12px; pointer-events:none;}
 .manual-entry{margin-top:24px; text-align:left;}
+.scan-ctl{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:10px 0;align-items:center;}
+.scan-ctl button{border:1px solid var(--border);background:var(--surface);color:var(--ink);border-radius:9px;padding:8px 14px;font-weight:700;font-size:14px;}
+.scan-ctl button.on{background:#4f46e5;color:#fff;border-color:#4f46e5;}
+.scan-ctl .scan-hint{flex-basis:100%;text-align:center;font-size:12px;color:var(--muted,#667085);}
 .manual-row{display:flex; gap:8px; flex-wrap:wrap;}
 .manual-input{flex:1; min-width:160px; padding:11px 13px; border:1.5px solid var(--border); border-radius:10px;}
 .result-card{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:26px; box-shadow:var(--shadow); text-align:left;}
@@ -5843,7 +5847,9 @@ function setAccTab(tab){
 function renderManualEntry(){
   return `<div class="manual-entry"><p class="muted">Manual roll number</p>
     <div class="manual-row"><input id="manual-roll" class="manual-input mono" placeholder="e.g. BCA2024015" onkeydown="if(event.key==='Enter') submitManualLookup()" />
-    <button class="btn btn-secondary" onclick="submitManualLookup()">Look up</button></div></div>`;
+    <button class="btn btn-secondary" onclick="submitManualLookup()">Look up</button></div>
+    <div class="manual-row" style="margin-top:8px"><button class="btn btn-secondary" style="flex:1" onclick="photoScan('main')">📷 Scan from a photo (sharper)</button></div>
+    <p class="muted" style="font-size:12px;margin-top:6px">Tip: typing just the number (e.g. 502) works.</p></div>`;
 }
 function renderScanTab(){
   if (state.scanning){
@@ -5868,7 +5874,7 @@ async function initCamera(){
     if(html5QrCode)await stopCamera();
     if(!state.scanning||!document.getElementById('qr-reader'))return;
     scanner=newQrScanner('qr-reader');html5QrCode=scanner;
-    await startQrFast(scanner,decoded=>handleScanSuccess(decoded));
+    await startQrFast(scanner,decoded=>handleScanSuccess(decoded),'qr-reader');
     if(!state.scanning||!document.getElementById('qr-reader'))await stopCamera();
   }catch(err){
     if(state.scanning){toast('Camera failed: '+(err?.message||err),'error');state.scanning=false;update();}
@@ -5886,7 +5892,7 @@ function newQrScanner(id){
   try{return new Html5Qrcode(id,cfg);}catch(e){return new Html5Qrcode(id);}
 }
 function fastQrBox(w,h){const m=Math.min(w,h);const sz=Math.max(150,Math.floor(m*0.85));return {width:sz,height:sz};}
-async function startQrFast(scanner,onOk){
+async function startQrFast(scanner,onOk,hostId){
   const fast={fps:15,qrbox:fastQrBox,disableFlip:true,
     videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080},advanced:[{focusMode:'continuous'}]}};
   try{ await scanner.start({facingMode:'environment'},fast,onOk,()=>{}); }
@@ -5894,6 +5900,82 @@ async function startQrFast(scanner,onOk){
     // phone refused the extras: retry with simple settings
     await scanner.start({facingMode:'environment'},{fps:10,qrbox:fastQrBox},onOk,()=>{});
   }
+  if(hostId)addScanControls(scanner,hostId);
+}
+/* Zoom + torch buttons (direct DOM, no update()). Zoom lets you hold the phone further away
+   so it can focus, while a small printed QR still fills the frame. */
+function addScanControls(scanner,hostId){
+  try{
+    const host=document.getElementById(hostId);if(!host)return;
+    document.querySelectorAll('.scan-ctl[data-for="'+hostId+'"]').forEach(n=>n.remove());
+    let cap;try{cap=scanner.getRunningTrackCameraCapabilities();}catch(e){return;}
+    const z=cap&&cap.zoomFeature&&cap.zoomFeature(), t=cap&&cap.torchFeature&&cap.torchFeature();
+    const ctl=document.createElement('div');ctl.className='scan-ctl';ctl.dataset.for=hostId;
+    const btns=[];
+    if(z&&z.isSupported()){
+      const mn=z.min(),mx=z.max();
+      let saved=2;try{saved=parseFloat(localStorage.getItem('scanZoom'))||2;}catch(e){}
+      const levels=[1,2,3,4].filter(v=>v>=mn-0.01&&v<=mx+0.01);
+      const setZ=async(v,b)=>{try{await z.apply(v);btns.forEach(x=>x.classList.remove('on'));b.classList.add('on');try{localStorage.setItem('scanZoom',String(v));}catch(e){}}catch(e){}};
+      levels.forEach(v=>{const b=document.createElement('button');b.type='button';b.textContent=v+'×';b.onclick=()=>setZ(v,b);btns.push(b);ctl.appendChild(b);});
+      if(btns.length){const want=levels.includes(saved)?saved:(levels.includes(2)?2:levels[0]);const i=levels.indexOf(want);setZ(want,btns[i]);}
+    }
+    if(t&&t.isSupported()){
+      let on=false;const b=document.createElement('button');b.type='button';b.textContent='🔦 Light';
+      b.onclick=async()=>{try{on=!on;await t.apply(on);b.classList.toggle('on',on);}catch(e){on=!on;}};ctl.appendChild(b);
+    }
+    const hint=document.createElement('div');hint.className='scan-hint';hint.textContent='Hold 15–20 cm away. Use 2×/3× for small QR codes.';
+    ctl.appendChild(hint);
+    (host.closest('.scan-frame')||host).insertAdjacentElement('afterend',ctl);
+  }catch(e){}
+}
+/* Decode a QR from a normal camera photo (full resolution + native autofocus). */
+async function decodeQrFromFile(file){
+  let bmp=null;try{bmp=await createImageBitmap(file);}catch(e){}
+  if(bmp&&'BarcodeDetector' in window){
+    try{
+      const det=new BarcodeDetector({formats:['qr_code']});
+      for(const w of [bmp.width,2000,1200]){
+        let src=bmp;
+        if(w<bmp.width){const c=document.createElement('canvas');c.width=w;c.height=Math.round(bmp.height*w/bmp.width);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);src=c;}
+        const r=await det.detect(src);if(r&&r.length&&r[0].rawValue)return r[0].rawValue;
+      }
+    }catch(e){}
+  }
+  if(typeof Html5Qrcode!=='undefined'){
+    const holder=document.createElement('div');holder.id='qr-file-tmp';holder.style.display='none';document.body.appendChild(holder);
+    try{
+      const h=newQrScanner('qr-file-tmp');
+      try{return await h.scanFile(file,false);}catch(e){}
+      if(bmp){
+        const c=document.createElement('canvas');const w=Math.min(1600,bmp.width);c.width=w;c.height=Math.round(bmp.height*w/bmp.width);c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+        const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.92));
+        if(blob){try{return await h.scanFile(new File([blob],'p.jpg',{type:'image/jpeg'}),false);}catch(e){}}
+      }
+    }finally{holder.remove();}
+  }
+  return null;
+}
+function photoScan(kind){
+  const i=document.createElement('input');i.type='file';i.accept='image/*';i.setAttribute('capture','environment');
+  i.onchange=async()=>{
+    const f=i.files&&i.files[0];if(!f)return;
+    const say=(m,err)=>{if(kind==='qs')qsStatus(m);else toast(m,err?'error':undefined);};
+    say('Reading photo…');
+    let txt=null;try{txt=await decodeQrFromFile(f);}catch(e){}
+    if(!txt){say('No QR found. Retake with the QR sharp and filling most of the photo, or type the roll number.',true);return;}
+    if(kind==='qs')void quickScanDetected(txt);else handleScanSuccess(txt);
+  };
+  i.click();
+}
+function normalizeRollInput(v){
+  v=String(v||'').trim();
+  if(/^\d{1,6}$/.test(v)){
+    const cnt={};(state.students||[]).forEach(s=>{const m=/^([A-Za-z]+)\d+$/.exec(s.roll_no||'');if(m){const k=m[1].toUpperCase();cnt[k]=(cnt[k]||0)+1;}});
+    const top=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];
+    if(top){const cand=top+v;if((state.students||[]).some(s=>String(s.roll_no).toLowerCase()===cand.toLowerCase()))return cand;}
+  }
+  return v;
 }
 async function stopCamera(){
   const scanner=html5QrCode;
@@ -5934,7 +6016,7 @@ function handleScanSuccess(decodedText){
   else scanLookup(decodedText);
 }
 function submitManualLookup(){
-  const val=(document.getElementById('manual-roll')?.value||'').trim(); if(!val){ toast('Enter a roll number first.','error'); return; }
+  const val=normalizeRollInput(document.getElementById('manual-roll')?.value||''); if(!val){ toast('Enter a roll number first.','error'); return; }
   const mode = currentScanMode();
   if (mode==='gate') gateLookup(val);
   else if (mode==='attendance') markAttendance(val);
@@ -6296,7 +6378,8 @@ function quickScanMarkup(){
     <div class="qs-grip"></div><div class="qs-head"><strong>Quick Scan</strong><button class="btn btn-ghost" onclick="closeQuickScan()" aria-label="Close scanner">✕</button></div>
     <div class="qs-tabs">${modes.map(m=>`<button type="button" class="${m.id===quickScan.mode?'active':''}" onclick="selectQuickScanMode('${m.id}')">${esc(m.label)}</button>`).join('')}</div>
     <div id="qs-reader"></div>
-    <div class="qs-manual"><input id="qs-roll" autocomplete="off" placeholder="Roll number" onkeydown="if(event.key==='Enter')quickScanManual()"/><button class="btn btn-primary" onclick="quickScanManual()">Find</button></div>
+    <div class="qs-manual"><input id="qs-roll" autocomplete="off" placeholder="Roll number (e.g. 502)" onkeydown="if(event.key==='Enter')quickScanManual()"/><button class="btn btn-primary" onclick="quickScanManual()">Find</button></div>
+    <div class="qs-manual" style="margin-top:8px"><button class="btn btn-secondary" style="flex:1" onclick="photoScan('qs')">📷 Scan from a photo (sharper)</button></div>
     <div id="qs-status" class="qs-status" aria-live="polite"></div>
   </section>`;
 }
@@ -6336,11 +6419,11 @@ async function startQuickScanCamera(){
   let scanner;
   try{
     scanner=newQrScanner('qs-reader');quickScan.scanner=scanner;
-    await startQrFast(scanner,code=>{void quickScanDetected(code);});
+    await startQrFast(scanner,code=>{void quickScanDetected(code);},'qs-reader');
     if(serial!==quickScan.startSerial||!quickScan.open){try{await scanner.stop();}catch(e){}try{scanner.clear();}catch(e){}}
   }catch(e){if(quickScan.open)qsStatus('Camera unavailable. Use roll number or allow camera permission.');}
 }
-function quickScanManual(){const v=(document.getElementById('qs-roll')?.value||'').trim();if(v)void quickScanDetected(v);else qsStatus('Enter a roll number.');}
+function quickScanManual(){const v=normalizeRollInput(document.getElementById('qs-roll')?.value||'');if(v)void quickScanDetected(v);else qsStatus('Enter a roll number.');}
 async function quickScanDetected(code){
   const roll=String(code||'').trim();if(!roll||quickScan.busy||!quickScan.open)return;
   const now=Date.now();if(roll===quickScan.lastCode&&now-quickScan.lastAt<1800)return;
@@ -6374,4 +6457,4 @@ window.addEventListener('afterprint',()=>{
 init();
 </script>
 </body>
-</html>F
+</html>
