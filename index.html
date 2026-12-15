@@ -401,7 +401,7 @@ a{color:var(--primary);}
 .id-brand-title{font-size:3.9mm;font-weight:800;line-height:1.18;letter-spacing:.01em;color:#fff;}
 .id-brand-address{font-size:2.05mm;line-height:1.18;color:rgba(255,255,255,.95);margin-top:.45mm;overflow-wrap:anywhere;}
 .id-brand-contact{font-size:2.05mm;line-height:1.18;color:rgba(255,255,255,.95);margin-top:.25mm;}
-.id-front-main{display:grid; grid-template-columns:19mm minmax(0,1fr) 19mm;gap:2.1mm;align-items:start;padding:2.2mm 2.5mm 2mm;}
+.id-front-main{display:grid; grid-template-columns:18mm minmax(0,1fr) 25mm;gap:2.1mm;align-items:start;padding:2.2mm 2.5mm 2mm;}
 .id-photo{width:17.5mm; height:22mm; border-radius:1.2mm; border:.35mm solid #CBD5E1; background:#E8EEF8; display:flex; align-items:center; justify-content:center; overflow:hidden; color:#24324A; font-weight:800; font-size:7mm; text-align:center;}
 .id-photo img{width:100%; height:100%; object-fit:cover; display:block;}
 .id-front-content{display:flex; flex-direction:column; min-width:0; padding-top:.6mm;}
@@ -413,12 +413,12 @@ a{color:var(--primary);}
 .id-batch-full{grid-column:1 / -1;}
 .id-batch-full .id-batch-box{font-size:2.10mm;line-height:1.16;}
 .id-qr-panel{display:flex; flex-direction:column; align-items:center; gap:1mm; padding-top:.4mm;}
-.id-qr{width:17.5mm;height:17.5mm; display:flex; align-items:center; justify-content:center; border:.3mm solid #D7E3F7; background:#fff; padding:.9mm; border-radius:1.1mm; overflow:hidden;}
-.id-qr canvas, .id-qr img{display:block; max-width:100%; height:auto;}
+.id-qr{width:24mm;height:24mm; display:flex; align-items:center; justify-content:center; border:.3mm solid #D7E3F7; background:#fff; padding:1.2mm; border-radius:1.1mm; overflow:hidden;}
+.id-qr canvas, .id-qr img{display:block; width:100%!important; height:100%!important; image-rendering:pixelated;}
 .id-qr-caption{font-size:1.9mm; color:#475467; text-align:center; line-height:1.15;}
 .id-front-footer{position:absolute; left:0; right:0; bottom:0; display:flex; align-items:center; justify-content:space-between; gap:2mm; padding:1.5mm 3mm; background:#F8FAFC; border-top:.25mm solid #DDE4EE;}
 .id-issued-note{font-size:2.05mm; color:#667085; line-height:1.2; max-width:48mm;}
-.id-vertical-chip{position:absolute; right:1.4mm; top:20.5mm; writing-mode:vertical-rl; transform:rotate(180deg); font-size:2mm; letter-spacing:.06em; background:#334155; color:#fff; border-radius:1mm; padding:1.5mm .8mm;}
+.id-vertical-chip{display:none; position:absolute; right:1.4mm; top:20.5mm; writing-mode:vertical-rl; transform:rotate(180deg); font-size:2mm; letter-spacing:.06em; background:#334155; color:#fff; border-radius:1mm; padding:1.5mm .8mm;}
 .id-back-body{padding:2.8mm 3mm 2mm; display:flex; flex-direction:column; gap:1.7mm;}
 .id-back-row{display:grid; grid-template-columns:18mm 1fr; column-gap:2mm; align-items:start; border-bottom:.25mm dashed #D7DBE7; padding-bottom:1.4mm;}
 .id-back-row:last-child{border-bottom:none; padding-bottom:0;}
@@ -985,8 +985,8 @@ function capitalizeTab(t){
 let cachedLogoImg = null;
 function renderQRInto(elementId, text){
   const el = document.getElementById(elementId); if (!el || typeof QRCode==='undefined') return;
-  el.innerHTML=''; new QRCode(el, { text, width:150, height:150, correctLevel: QRCode.CorrectLevel.H });
-  drawLogoOnQR(el);
+  el.innerHTML=''; new QRCode(el, { text, width:240, height:240, correctLevel: QRCode.CorrectLevel.M });
+  /* no centre logo: keeps the code simple so phones read it instantly */
 }
 function drawLogoOnQR(el){
   if (!cachedLogoImg) return;
@@ -4773,7 +4773,17 @@ function bookRule(id){ return (state.bookRules||{})[id]||null; }
 function bookPaid(s){ return Number(s.fee_paid)||0; }
 // needVerified = strict mode: the student must have at least one cash/online payment and ALL of them verified ✓
 function bookAllVerified(s){ const c=(state.verifyCounts||{})[s.id]; return !!(state.verifyOn && c && c.t>0 && c.v>=c.t); }
-function bookFullPaid(s){ const t=Number(s.fee_total)||0; return t>0 && bookPaid(s)>=t; }
+// "Fully paid": one-time students = whole fee paid; MONTHLY students = this month's fee fully paid.
+function monthBadge(studentId){
+  const st=state.students.find(x=>x.id===studentId); if(!st||st.fee_mode!=='monthly') return '';
+  const ms=monthlyStatusFor(studentId); if(!ms) return '';
+  return (Number(ms.paid_this_month)||0)>=(Number(st.fee_total)||0)?' · <span class="text-paid">month paid ✓</span>':' · <span class="text-due">month NOT paid</span>';
+}
+function bookFullPaid(s){
+  const t=Number(s.fee_total)||0; if(t<=0) return false;
+  if(s.fee_mode==='monthly'){ const ms=monthlyStatusFor(s.id); return !!ms && (Number(ms.paid_this_month)||0)>=t; }
+  return bookPaid(s)>=t;
+}
 function bookMeetsRule(s,min,needVerified,needFull){ return bookPaid(s)>=Number(min||0) && (!needVerified || bookAllVerified(s)) && (!needFull || bookFullPaid(s)); }
 let bookRuleBusy=false;
 // Marks every qualifying student eligible (only those not already on the list). Safe to run repeatedly.
@@ -4793,6 +4803,7 @@ async function applyAllBookRules(){
   bookRuleBusy=true;
   try{
     if((state.bookCampaigns||[]).some(b=>bookRule(b.id)?.verified)) await loadVerifyCounts();
+    if((state.bookCampaigns||[]).some(b=>bookRule(b.id)?.full)) await loadMonthlyPaymentStatus();
     let any=false;
     for(const b of (state.bookCampaigns||[])){
       const r=bookRule(b.id);
@@ -4834,7 +4845,7 @@ function bookRuleCardHTML(book){
   if(rule){ state.students.forEach(s=>{ if(bookAllowedStudent(s,book)&&bookMeetsRule(s,rule.min,rule.verified,rule.full)){ qualify++; if(!have.has(s.id)) waiting++; } }); }
   return `<div class="card" style="margin-bottom:14px"><b>Payment rule</b>
     <p class="muted" style="margin:4px 0 8px">Students who have paid at least this amount are eligible for this book. (Paid total includes any discount / "mark full paid" credit.)</p>
-    <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input id="book-rule-full" type="checkbox" style="width:auto;" ${rule&&rule.full?'checked':''} ${isAdmin?'':'disabled'} /> <span><b>Fully paid</b> students only (no dues left)</span></label>
+    <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input id="book-rule-full" type="checkbox" style="width:auto;" ${rule&&rule.full?'checked':''} ${isAdmin?'':'disabled'} /> <span><b>Fully paid</b> students only — one-time: whole fee paid · monthly: this month's fee paid</span></label>
     <label style="display:flex;gap:6px;align-items:center;margin-bottom:8px;"><input id="book-rule-verified" type="checkbox" style="width:auto;" ${rule&&rule.verified?'checked':''} ${isAdmin?'':'disabled'} /> <span>Strict: only students whose <b>all payments are verified ✓</b></span></label>
     <div class="manual-row"><input id="book-rule-min" class="manual-input" type="number" min="0" step="1" placeholder="Minimum paid ₹ (empty = no amount limit)" value="${rule?esc(rule.min):''}" ${isAdmin?'':'disabled'} />
       <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;"><input id="book-rule-auto" type="checkbox" style="width:auto;" ${rule&&rule.auto?'checked':''} ${isAdmin?'':'disabled'} /> Mark eligible automatically</label>
@@ -4883,6 +4894,9 @@ function renderBookDetail(){
   ${bookRuleCardHTML(book)}
   <div class="toolbar"><button class="btn btn-primary" onclick="openBookEligibilityModal('${escAttr(book.id)}')">+ Select Eligible Students</button>
     <div class="toolbar-actions"><button class="btn btn-secondary" onclick="exportBookList()" ${eligible?'':'disabled'}>⬇ Download list</button>
+    <button class="btn btn-secondary" onclick="exportBookList('pending')" ${eligible-given>0?'':'disabled'}>⬇ Pending only</button>
+    <button class="btn btn-secondary" onclick="copyBookNumbers()" ${eligible-given>0?'':'disabled'}>📋 Copy pending numbers</button>
+    <button class="btn btn-primary" onclick="markShownPendingGiven()" ${eligible-given>0?'':'disabled'}>✓ Mark shown as done</button>
     <button class="btn btn-danger" onclick="revokeAllPending()" ${eligible-given>0?'':'disabled'}>Revoke all pending (${eligible-given})</button></div></div>
   <div class="card" style="margin-bottom:14px"><div class="book-filters">
     <input class="search-input" type="search" id="book-recipient-search" placeholder="Search name, roll or room" value="${esc(state.bookSearch||'')}" oninput="state.bookSearch=this.value;update()" />
@@ -4891,7 +4905,7 @@ function renderBookDetail(){
   <div class="manual-row"><input class="manual-input mono" id="book-give-roll" placeholder="Roll number" onkeydown="if(event.key==='Enter')markBookGivenByRoll()" />
     <button class="btn btn-secondary" onclick="markBookGivenByRoll()">Mark Book Given</button></div></div>
   <div class="card no-pad">${recipients===null?'<p class="empty-hint">Loading…</p>':filtered.length?filtered.map(r=>`<div class="book-line">
-    <div class="book-person"><b>${esc(r.name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small>Room ${esc(r.room||'—')}${r.given_at?' · Given '+fmtTime(r.given_at):''}${r.given_by_name?' · By '+esc(r.given_by_name):''}</small></div>
+    <div class="book-person"><b>${esc(r.name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small>Room ${esc(r.room||'—')}${monthBadge(r.student_id)}${r.given_at?' · Given '+fmtTime(r.given_at):''}${r.given_by_name?' · By '+esc(r.given_by_name):''}</small></div>
     <div class="book-actions"><span class="book-status ${r.given_at?'given':'eligible'}">${r.given_at?'Book Given':'Eligible · Pending'}</span>
     ${r.given_at?`<button class="icon-btn icon-danger" title="Marked by mistake? Undo" onclick="revokeBookGiven('${escAttr(r.student_id)}','${escAttr(r.name)}')" ${state.bookBusy?'disabled':''}>↩ Undo</button>`:`<button class="btn btn-primary btn-sm" onclick="markBookGiven('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>Mark Given</button><button class="icon-btn icon-danger" title="Remove eligibility" onclick="removeBookEligibility('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>✕</button>`}</div>
   </div>`).join(''):'<p class="empty-hint">No students match this filter.</p>'}</div>`;
@@ -4919,7 +4933,7 @@ async function createBookDistribution(){
 }
 function openBookEligibilityModal(id){
   const book=bookCampaignById(id);if(!book||!canManageBooks())return;
-  loadVerifyCounts().then(()=>{ if(state.modal?.type==='bookEligibility') update(); });   // always judge on fresh verification data
+  Promise.allSettled([loadVerifyCounts(),loadMonthlyPaymentStatus()]).then(()=>{ if(state.modal?.type==='bookEligibility') update(); });   // always judge on fresh verification data
   const r=bookRule(id);state.modal={type:'bookEligibility',bookId:id,query:'',selectedIds:[],minPaid:r?String(r.min):'',paidFilter:r?'meets':'all',onlyVerified:!!(r&&r.verified),onlyFull:!!(r&&r.full)};update();
 }
 function bookEligibilityModalHTML(m){
@@ -4934,7 +4948,7 @@ function bookEligibilityModalHTML(m){
     <input id="book-eligibility-search" type="search" class="search-input" style="width:100%" placeholder="Search name, roll or room" value="${esc(m.query||'')}" oninput="setBookEligibilitySearch(this.value)" />
     <div class="book-filters" style="margin:10px 0 0"><span class="muted">Paid at least ₹</span>
       <input id="book-min-paid" type="number" min="0" class="search-input" style="min-width:110px;max-width:140px" placeholder="any" value="${esc(m.minPaid||'')}" oninput="state.modal.minPaid=this.value;update()" />
-      <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyFull?'checked':''} onchange="state.modal.onlyFull=this.checked;update()" /> Fully paid</label>
+      <label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyFull?'checked':''} onchange="state.modal.onlyFull=this.checked;update()" /> Fully paid / month paid</label>
       ${canSeeVerify()?`<label style="display:flex;gap:6px;align-items:center;"><input type="checkbox" style="width:auto;" ${m.onlyVerified?'checked':''} onchange="state.modal.onlyVerified=this.checked;update()" /> All payments verified ✓</label>`:''}
       <select class="select-sm" onchange="state.modal.paidFilter=this.value;update()"><option value="all" ${m.paidFilter==='all'?'selected':''}>Everyone</option><option value="meets" ${m.paidFilter==='meets'?'selected':''}>Paid enough</option><option value="below" ${m.paidFilter==='below'?'selected':''}>Not paid enough</option></select></div>
     ${m.onlyVerified?(()=>{ const pool=state.students.filter(s=>bookAllowedStudent(s,book)&&!existing.has(s.id)); let none=0,part=0; pool.forEach(s=>{ const c=(state.verifyCounts||{})[s.id]; if(!c||!c.t) none++; else if(c.v<c.t) part++; });
@@ -5009,10 +5023,10 @@ function revokeBookGiven(studentId,name){
     }catch(e){toast(e.message+' (run migration-v28.sql if you have not yet)','error');}
   });
 }
-function exportBookList(){
+function exportBookList(only){
   const book=bookCampaignById(state.bookOpenId); if(!book)return;
   const q=(state.bookSearch||'').trim().toLowerCase();
-  const rows=(state.bookRecipients||[]).filter(r=>(state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+  const rows=(state.bookRecipients||[]).filter(r=>(only==='pending'?!r.given_at:state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
   const head=['RollNo','Name','StudentMobile','GuardianMobile','Room','Status','GivenAt','GivenBy','FeeTotal','Paid','Due','PaymentsVerified'];
   const lines=[head.join(',')].concat(rows.map(r=>{
     const st=state.students.find(x=>x.id===r.student_id)||{}; const c=(state.verifyCounts||{})[r.student_id];
@@ -5021,7 +5035,36 @@ function exportBookList(){
     const sp=(cs.find(isStu)||{}).phone||'', gp=(cs.find(c=>!isStu(c))||{}).phone||'';
     return [csvEscape(r.roll_no),csvEscape(r.name),csvTextCell(sp),csvTextCell(gp),csvEscape(r.room||''),r.given_at?'Given':'Pending',csvEscape(r.given_at?fmtTime(r.given_at):''),csvEscape(r.given_by_name||''),tot,paid,Math.max(0,tot-paid),c?`${c.v}/${c.t}`:''].join(',');
   }));
-  downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}.csv`,'text/csv');
+  downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}${only==='pending'?'-pending':''}.csv`,'text/csv');
+}
+function studentMobileOf(studentId){
+  const st=state.students.find(x=>x.id===studentId)||{}; const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone));
+  const c=cs.find(x=>/student|self/i.test(x.label||''))||cs[0]; return c?String(c.phone).replace(/\D/g,'').slice(-10):'';
+}
+async function copyBookNumbers(){
+  const nums=(state.bookRecipients||[]).filter(r=>!r.given_at).map(r=>studentMobileOf(r.student_id)).filter(Boolean);
+  if(!nums.length){toast('No pending students with a mobile number.','error');return;}
+  try{ await navigator.clipboard.writeText(nums.join('\n')); toast(`${nums.length} mobile number(s) copied — paste them where you add students.`,'success'); }
+  catch(e){ toast('Could not copy on this device. Use Download pending.','error'); }
+}
+function markShownPendingGiven(){
+  if(!canManageBooks()||state.bookBusy)return;
+  const id=state.bookOpenId, book=bookCampaignById(id); if(!book)return;
+  const q=(state.bookSearch||'').trim().toLowerCase();
+  const list=(state.bookRecipients||[]).filter(r=>!r.given_at&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+  if(!list.length){toast('No pending students shown.','error');return;}
+  confirmAction(`Mark ${list.length} pending student(s) as DONE for "${book.title}"? Do this only after you have actually added them. Each can be undone one by one.`,async()=>{
+    state.bookBusy=true; let ok=0, fail=0;
+    try{
+      for(let i=0;i<list.length;i+=5){
+        const res=await Promise.allSettled(list.slice(i,i+5).map(r=>sbRpc('vga_book_give',{p_distribution_id:id,p_student_id:r.student_id})));
+        res.forEach(x=>x.status==='fulfilled'?ok++:fail++);
+      }
+      try{await sbInsert('activity_log',{type:'book_give',roll_no:'',details:`Bulk-marked ${ok} student(s) as done for "${book.title}"`,by_name:state.user.name});}catch(e){}
+    } finally { state.bookBusy=false; }
+    await Promise.all([openBookCampaign(id),loadBookCampaigns()]);
+    toast(`${ok} marked done${fail?`, ${fail} failed`:''}.`,fail?'error':'success');
+  });
 }
 function revokeAllPending(){
   if(!canManageBooks())return;
@@ -5824,13 +5867,32 @@ async function initCamera(){
   try{
     if(html5QrCode)await stopCamera();
     if(!state.scanning||!document.getElementById('qr-reader'))return;
-    scanner=new Html5Qrcode('qr-reader');html5QrCode=scanner;
-    await scanner.start({facingMode:'environment'},{fps:10,qrbox:220},decoded=>handleScanSuccess(decoded),()=>{});
+    scanner=newQrScanner('qr-reader');html5QrCode=scanner;
+    await startQrFast(scanner,decoded=>handleScanSuccess(decoded));
     if(!state.scanning||!document.getElementById('qr-reader'))await stopCamera();
   }catch(err){
     if(state.scanning){toast('Camera failed: '+(err?.message||err),'error');state.scanning=false;update();}
     if(scanner){try{await scanner.stop();}catch(e){}try{scanner.clear();}catch(e){}}
     if(html5QrCode===scanner)html5QrCode=null;
+  }
+}
+/* Faster QR scanning: QR-only decoding, native BarcodeDetector when the phone has it,
+   bigger scan area, higher camera resolution + continuous autofocus. Falls back to the
+   plain old settings if a phone rejects any of it, so scanning never breaks. */
+function newQrScanner(id){
+  const cfg={verbose:false};
+  try{cfg.formatsToSupport=[Html5QrcodeSupportedFormats.QR_CODE];}catch(e){}
+  cfg.experimentalFeatures={useBarCodeDetectorIfSupported:true};
+  try{return new Html5Qrcode(id,cfg);}catch(e){return new Html5Qrcode(id);}
+}
+function fastQrBox(w,h){const m=Math.min(w,h);const sz=Math.max(150,Math.floor(m*0.85));return {width:sz,height:sz};}
+async function startQrFast(scanner,onOk){
+  const fast={fps:15,qrbox:fastQrBox,disableFlip:true,
+    videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080},advanced:[{focusMode:'continuous'}]}};
+  try{ await scanner.start({facingMode:'environment'},fast,onOk,()=>{}); }
+  catch(e){
+    // phone refused the extras: retry with simple settings
+    await scanner.start({facingMode:'environment'},{fps:10,qrbox:fastQrBox},onOk,()=>{});
   }
 }
 async function stopCamera(){
@@ -6273,8 +6335,8 @@ async function startQuickScanCamera(){
   const node=document.getElementById('qs-reader');if(!node)return;
   let scanner;
   try{
-    scanner=new Html5Qrcode('qs-reader');quickScan.scanner=scanner;
-    await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:210,height:210}},code=>{void quickScanDetected(code);},()=>{});
+    scanner=newQrScanner('qs-reader');quickScan.scanner=scanner;
+    await startQrFast(scanner,code=>{void quickScanDetected(code);});
     if(serial!==quickScan.startSerial||!quickScan.open){try{await scanner.stop();}catch(e){}try{scanner.clear();}catch(e){}}
   }catch(e){if(quickScan.open)qsStatus('Camera unavailable. Use roll number or allow camera permission.');}
 }
@@ -6312,4 +6374,4 @@ window.addEventListener('afterprint',()=>{
 init();
 </script>
 </body>
-</html>
+</html>F
