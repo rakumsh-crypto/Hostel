@@ -4223,46 +4223,94 @@ function exportDailyLeaves(){
   downloadTextFile(['Date,Type,RollNo,Name,Time,By',...rows,'','Date,OUT count,IN count,Permanent exit count',...sum].join('\r\n'),`leaves-daily-${state.dailyFrom}-to-${state.dailyTo}.csv`,'text/csv');
 }
 
+function leaveKey(l){
+  if(l.is_permanent) return l.status==='out'?'permanent':l.status==='approved'?'permitted':'cancelled';
+  if(l.status==='out') return overdueMins(l)?'overdue':'out';
+  if(l.status==='approved') return 'permitted';
+  if(l.status==='completed') return 'returned';
+  return 'cancelled';
+}
+function leaveMatchesFilter(l,f){ const k=leaveKey(l); return f==='all'||(f==='out'?(k==='out'||k==='overdue'):k===f); }
+function leaveMatchesSearch(l,q){
+  if(!q) return true; const st=l.students||{};
+  return [st.name,st.roll_no,st.room,l.token,l.reason,l.granted_by_name].some(v=>String(v||'').toLowerCase().includes(q));
+}
+function setLeaveFilter(f){ state.leaveFilter=state.leaveFilter===f?'all':f; update(); }
+function leaveOutCardHTML(l){
+  const st=l.students||{}, full=state.students.find(x=>x.id===l.student_id)||{}, late=overdueMins(l);
+  const ph=guardianPhone(full), num=ph.length===10?'91'+ph:ph;
+  const msg=encodeURIComponent(`Dear Guardian, ${st.name||''} (${st.roll_no||''}) has not returned to the hostel yet. Please contact the hostel office.`);
+  return `<div class="dues-row" style="${late?'border-color:var(--red);':''}">
+    <div class="dues-main" onclick="openLeaveDetail('${escAttr(l.id)}')"><b>${esc(st.name||'')}</b><small class="muted">${esc(st.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · out ${esc(fmtDuration(l.out_at))}${l.out_by_name?' · by '+esc(l.out_by_name):''}</small>
+      <div style="margin-top:4px;">${planBadge(l)}${late?` <span class="badge" style="background:var(--red-soft);color:var(--red);">⏰ ${esc(lateText(late))} late</span>`:''}</div></div>
+    <div class="dues-actions">${late&&ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a><a class="dues-btn dues-wa" target="_blank" rel="noopener" href="https://wa.me/${num}?text=${msg}">💬 WhatsApp</a>`:''}</div>
+  </div>`;
+}
 function renderLeavesTab(){
-  // "Currently out" reflects live status right now and must never be hidden by a
-  // date filter — a filter set to review a past date range shouldn't be able to
-  // make someone who is actually out this moment silently disappear from view.
-  const outNow = [...filteredVisibleLeaves().filter(l=>l.status==='out' && !l.is_permanent)].sort((a,b)=> new Date(a.out_at) - new Date(b.out_at));
-  const filtered = filterByDate(filteredVisibleLeaves(), state.leaveDateFrom, state.leaveDateTo, 'created_at');
-  const history = filtered.filter(l=>l.status!=='out' || l.is_permanent).slice(0,150);
-  const permanentExits=filterByDate(historicalPermanentLeaves(),state.leaveDateFrom,state.leaveDateTo,'created_at');
-  const canGrant = canDo('grant_leave');
-  return `<div class="toolbar">
-    <div class="manual-row">
+  // "Currently out" reflects live status and is never hidden by the date filter.
+  const all=filteredVisibleLeaves();
+  const f=state.leaveFilter||'all', q=(state.leaveSearch||'').trim().toLowerCase();
+  const todayKey=localDateStr();
+  const outNow=all.filter(l=>l.status==='out'&&!l.is_permanent).sort((a,b)=>overdueMins(b)-overdueMins(a)||new Date(a.out_at)-new Date(b.out_at));
+  const overdueN=outNow.filter(l=>overdueMins(l)).length;
+  const permitted=all.filter(l=>l.status==='approved');
+  const returnedToday=all.filter(l=>l.status==='completed'&&l.in_at&&localDateStr(new Date(l.in_at))===todayKey).length;
+  const permToday=all.filter(l=>l.is_permanent&&l.status==='out'&&l.out_at&&localDateStr(new Date(l.out_at))===todayKey).length;
+  const canGrant=canDo('grant_leave');
+  const tile=(key,num,label,cls)=>`<div class="stat-card ${cls||''}" style="cursor:pointer;${f===key?'outline:2px solid var(--primary);':''}" onclick="setLeaveFilter('${key}')"><div class="stat-num">${num}</div><div class="stat-label">${label}</div></div>`;
+  const chips=[['all','All'],['out','Out now'],['overdue','Overdue'],['permitted','Permitted'],['returned','Returned'],['permanent','Permanent exit'],['cancelled','Cancelled']];
+  const toolbar=`<div class="toolbar">
+    <input id="leave-search" class="search-input" type="search" placeholder="Search name, roll, room, token or reason…" value="${esc(state.leaveSearch||'')}" oninput="state.leaveSearch=this.value;update()" />
+    <div class="toolbar-actions">
       <input type="date" class="date-input" id="leave-from" value="${state.leaveDateFrom||''}" onchange="setLeaveDateFilter(this.value, document.getElementById('leave-to').value)" />
       <input type="date" class="date-input" id="leave-to" value="${state.leaveDateTo||''}" onchange="setLeaveDateFilter(document.getElementById('leave-from').value, this.value)" />
+      ${canGrant?`<button class="btn btn-primary" onclick="openGrantLeaveModal(null)">+ Grant leave</button>`:''}
+    </div></div>
+    <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));">
+      ${tile('out',outNow.length,'Out now','stat-out')}${tile('overdue',overdueN,'Overdue',overdueN?'stat-due':'')}${tile('permitted',permitted.length,'Permitted, not out')}${tile('returned',returnedToday,'Returned today')}${tile('permanent',permToday,'Permanent exits today')}
     </div>
-    <div class="toolbar-actions">${canGrant? `<button class="btn btn-primary" onclick="openGrantLeaveModal(null)">Grant leave</button>` : ''}</div>
-  </div>
-  ${dailyLeaveCardHTML()}
+    <div class="segmented" style="margin-bottom:14px;flex-wrap:wrap;">${chips.map(([k,l])=>`<button class="${f===k?'active':''}" onclick="state.leaveFilter='${k}';update()">${l}</button>`).join('')}</div>`;
+  const dated=filterByDate(all,state.leaveDateFrom,state.leaveDateTo,'created_at');
+  // Filtered / searched view: one clear table
+  if(f!=='all'||q){
+    const base=(f==='out'||f==='overdue'||f==='permitted'?all:dated);
+    const rows=base.filter(l=>leaveMatchesFilter(l,f)&&leaveMatchesSearch(l,q)).slice(0,300);
+    return toolbar+`<div class="card no-pad"><table class="table"><thead><tr><th>Student</th><th>Status</th><th>Token</th><th>Reason</th><th>Granted by</th><th>Out / In</th><th></th></tr></thead>
+      <tbody>${rows.length?rows.map(renderLeaveRow).join(''):`<tr><td colspan="7" class="empty-hint">No leaves match.</td></tr>`}</tbody></table></div>${rows.length>=300?'<p class="muted">Showing the first 300. Narrow the search or dates.</p>':''}`;
+  }
+  const history=dated.filter(l=>l.status!=='out'&&l.status!=='approved'||l.is_permanent&&l.status==='out').slice(0,150);
+  return toolbar+`${dailyLeaveCardHTML()}
   <div class="card" style="margin-bottom:18px;"><h3>Currently out (${outNow.length})</h3>
-    
-    ${outNow.length? `<table class="table"><tbody>${outNow.map(renderLeaveRow).join('')}</tbody></table>` : `<p class="empty-hint">No one is currently out.</p>`}
-  </div>
-  <div class="card" style="margin-bottom:18px;"><h3>Permanent hostel exits · OUT scanned (${permanentExits.length})</h3>
-    
-    ${permanentExits.length?`<table class="table"><tbody>${permanentExits.map(renderLeaveRow).join('')}</tbody></table>`:'<p class="empty-hint">No permanent exits in this range.</p>'}</div>
-  <div class="card no-pad"><table class="table"><thead><tr><th>Student</th><th>Status</th><th>Token</th><th>Reason</th><th>Granted by</th><th>Times</th><th></th></tr></thead>
-    <tbody>${history.length? history.map(renderLeaveRow).join('') : `<tr><td colspan="7" class="empty-hint">No leave history in this range.</td></tr>`}</tbody></table></div>`;
+    ${outNow.length?`<div class="dues-list">${outNow.map(leaveOutCardHTML).join('')}</div>`:`<p class="empty-hint">No one is currently out.</p>`}</div>
+  ${permitted.length?`<div class="card" style="margin-bottom:18px;"><h3>Permitted — not out yet (${permitted.length})</h3><table class="table"><tbody>${permitted.map(renderLeaveRow).join('')}</tbody></table></div>`:''}
+  <div class="card no-pad"><div style="padding:14px 18px 0;"><h3 style="margin:0;">History</h3></div><table class="table"><thead><tr><th>Student</th><th>Status</th><th>Token</th><th>Reason</th><th>Granted by</th><th>Out / In</th><th></th></tr></thead>
+    <tbody>${history.length?history.map(renderLeaveRow).join(''):`<tr><td colspan="7" class="empty-hint">No leave history in this range.</td></tr>`}</tbody></table></div>`;
 }
 // Minutes past the allowed return time (0 = not overdue). Short trips: allowed_minutes counted from the OUT scan.
 // Day trips: expected_back date, overdue from the start of the next day.
+function dueAtOf(l){
+  if(!l||l.is_permanent) return null;
+  if(l.leave_type==='sameday'){ if(!l.out_at) return null; const d=new Date(l.out_at); d.setHours(21,0,0,0); return Math.max(d.getTime(), new Date(l.out_at).getTime()); }
+  if(l.allowed_minutes&&l.out_at) return new Date(l.out_at).getTime()+l.allowed_minutes*60000;   // older short-trip leaves
+  if(l.expected_back) return new Date(l.expected_back+'T00:00:00').getTime()+86400000;           // home: overdue after the return date
+  return null;
+}
 function overdueMins(l){
   if(!l||l.status!=='out'||l.is_permanent||!l.out_at) return 0;
-  let due=null;
-  if(l.allowed_minutes) due=new Date(l.out_at).getTime()+l.allowed_minutes*60000;
-  else if(l.expected_back) due=new Date(l.expected_back+'T00:00:00').getTime()+86400000;
-  if(due===null) return 0;
+  const due=dueAtOf(l); if(due===null) return 0;
   const m=Math.floor((Date.now()-due)/60000); return m>0?m:0;
 }
 function overdueDays(l){ return overdueMins(l); }   // kept for older callers: any value > 0 means overdue
 function lateText(m){ return m<60?`${m} min`:m<1440?`${Math.floor(m/60)}h ${m%60}m`:`${Math.floor(m/1440)} day${Math.floor(m/1440)===1?'':'s'}`; }
-function allowedText(l){ return l.allowed_minutes?`${l.allowed_minutes/60} hour${l.allowed_minutes===60?'':'s'} from OUT`:(l.expected_back?`by ${l.expected_back}`:''); }
+function fmtShortDate(d){ try{ return new Date(d+'T00:00:00').toLocaleDateString('en-GB',{day:'numeric',month:'short'}); }catch(e){ return d; } }
+function allowedText(l){ return l.leave_type==='sameday'?'same day, before 9 PM':l.allowed_minutes?`${l.allowed_minutes/60} hour${l.allowed_minutes===60?'':'s'} from OUT`:(l.expected_back?`by ${fmtShortDate(l.expected_back)}`:''); }
+function planBadge(l){
+  if(!l||l.is_permanent) return '';
+  if(l.leave_type==='sameday') return '<span class="badge" style="background:#eef2ff;color:#4338ca;">🕘 Same day · before 9 PM</span>';
+  if(l.leave_type==='home'||l.expected_back) return `<span class="badge" style="background:#ecfdf5;color:#047857;">🏠 Home${l.expected_back?' · back by '+esc(fmtShortDate(l.expected_back)):''}</span>`;
+  if(l.allowed_minutes) return '<span class="badge" style="background:#f3f4f6;color:#374151;">⏱ Short trip</span>';
+  return '';
+}
 /* ---------- Trial stays, alerts and the bell ---------- */
 function dateStrPlus(n){return localDateStr(new Date(Date.now()+n*86400000));}
 function trialInfo(s){
@@ -4349,7 +4397,7 @@ function renderLeaveRow(l){
     <td data-label="Token" class="mono">${esc(l.token||'—')}</td>
     <td data-label="Reason" class="muted">${esc(l.reason||'—')}</td>
     <td data-label="Granted by" class="muted">${esc(l.granted_by_name||'')}</td>
-    <td data-label="Out / In" class="muted">${leaveTimesHTML(l)}${l.status==='out'&&!l.is_permanent?` <span class="badge badge-out" style="margin-left:4px;">out ${fmtDuration(l.out_at)}</span>`:''}${overdueMins(l)?` <span class="badge" style="background:var(--red-soft);color:var(--red);margin-left:4px;">⏰ ${lateText(overdueMins(l))} overdue</span>`:((l.allowed_minutes||l.expected_back)&&(l.status==='out'||l.status==='approved')&&!l.is_permanent?` <span class="muted" style="font-size:12px;">back ${esc(allowedText(l))}</span>`:'')}</td>
+    <td data-label="Out / In" class="muted">${leaveTimesHTML(l)}${l.status==='out'&&!l.is_permanent?` <span class="badge badge-out" style="margin-left:4px;">out ${fmtDuration(l.out_at)}</span>`:''}${overdueMins(l)?` <span class="badge" style="background:var(--red-soft);color:var(--red);margin-left:4px;">⏰ ${lateText(overdueMins(l))} overdue</span>`:''}${(l.status==='out'||l.status==='approved')&&!l.is_permanent?`<div style="margin-top:4px;">${planBadge(l)}</div>`:''}</td>
     <td data-label="" class="row-actions" onclick="event.stopPropagation()">${canPrint?`<button class="icon-btn" onclick="printLeavePass('${escAttr(l.id)}')">Print pass</button>`:''}${canRevoke?`<button class="icon-btn icon-danger" onclick="revokeLeave('${escAttr(stu.roll_no)}','${escAttr(stu.name)}')">Revoke</button>`:''}</td>
   </tr>`;
 }
@@ -4371,6 +4419,7 @@ function openLeaveDetail(id){
     { label:'Status', value: `<span class="badge badge-${leaveBadgeClass(l.status)}">${l.is_permanent?'Permanent · '+esc(l.status):esc(l.status)}</span>` },
     { label:'Gate-pass token', value: `<span class="mono">${esc(l.token||'—')}</span>` },
     { label:'Reason', value: esc(l.reason||'—') },
+    ...(l.is_permanent?[]:[{ label:'Leave plan', value: planBadge(l)||'—' }]),
     { label:'Granted by', value: esc(l.granted_by_name||'—') + (l.created_at?' · '+fmtTime(l.created_at):'') },
     { label:'Marked out', value: l.out_at? fmtTime(l.out_at)+(l.out_by_name?' by '+esc(l.out_by_name):'') : '—' },
     { label:'Marked in', value: l.in_at? fmtTime(l.in_at)+(l.in_by_name?' by '+esc(l.in_by_name):'') : '—' }
@@ -4392,12 +4441,13 @@ function grantLeaveModalHTML(rollNo){
           `<label>Student<select id="leave-rollno">${options}</select></label>`}
         <label>Exit type<select id="leave-kind" onchange="onLeaveKindChange()"><option value="temporary">Temporary leave — OUT and IN scans</option><option value="permanent">Permanent hostel exit — OUT scan only</option></select></label>
         <label>Reason (optional)<input id="leave-reason" placeholder="e.g. Going home / completing hostel stay" /></label>
-        <label id="leave-back-wrap">Return time (optional)
-          <select id="leave-limit" onchange="document.getElementById('leave-back').style.display=this.value==='date'?'':'none'">
-            <option value="">No time limit</option><option value="60">Short trip — back within 1 hour</option><option value="120">Short trip — back within 2 hours</option><option value="180">Short trip — back within 3 hours</option><option value="240">Short trip — back within 4 hours</option><option value="date">Going home — back on a date…</option>
+        <label id="leave-back-wrap">Leave type
+          <select id="leave-plan" onchange="onLeavePlanChange()">
+            <option value="home">🏠 Going home — return by a date</option>
+            <option value="sameday">🕘 Same-day return — back before 9 PM</option>
           </select>
-          <input type="date" id="leave-back" min="${localDateStr()}" style="display:none;margin-top:6px;" />
-          <small class="muted">Hours are counted from the OUT scan at the gate. Past the limit, the leave shows as overdue.</small></label>
+          <input type="date" id="leave-back" min="${dateStrPlus(1)}" style="margin-top:6px;" />
+          <small class="muted" id="leave-plan-note">Pick the date the student will be back. After that day the leave shows as overdue.</small></label>
         <p id="permanent-leave-warning" class="muted" style="display:none;color:var(--red);">Permanent exit: when the gatekeeper scans OUT, the exit is recorded and no incoming scan is allowed. The student stays in the active list until the admin archives them manually (e.g. after the refund is settled). All existing fee and attendance history remains saved.</p>
       </div>
       <div class="modal-actions">
@@ -4407,6 +4457,12 @@ function grantLeaveModalHTML(rollNo){
     </div>
   </div>`;
 }
+function onLeavePlanChange(){
+  const sameday=document.getElementById('leave-plan')?.value==='sameday';
+  const d=document.getElementById('leave-back');if(d)d.style.display=sameday?'none':'';
+  const n=document.getElementById('leave-plan-note');
+  if(n)n.textContent=sameday?'The student must be back before 9 PM today. After 9 PM the leave shows as overdue and an alert is raised.':'Pick the date the student will be back. After that day the leave shows as overdue.';
+}
 function onLeaveKindChange(){const perm=document.getElementById('leave-kind')?.value==='permanent';const el=document.getElementById('permanent-leave-warning');if(el)el.style.display=perm?'block':'none';const w=document.getElementById('leave-back-wrap');if(w)w.style.display=perm?'none':'';}
 async function submitGrantLeave(){
   if(!canDo('grant_leave')){toast('Leave permission denied.','error');return;}
@@ -4414,14 +4470,20 @@ async function submitGrantLeave(){
   const reason = document.getElementById('leave-reason').value.trim();
   const isPermanent=document.getElementById('leave-kind').value==='permanent';
   if (!rollNo){ toast('Choose a student.','error'); return; }
+  const plan=document.getElementById('leave-plan')?.value||'home';
+  const backPick=document.getElementById('leave-back')?.value||'';
+  if(!isPermanent && plan==='home' && (!backPick || backPick<=localDateStr())){ toast('Choose the date the student will return (tomorrow or later), or pick Same-day return.','error'); return; }
   const btn = document.getElementById('grant-leave-btn'); if (btn){ btn.disabled=true; btn.textContent='Granting…'; }
   try{
     const token = isPermanent ? await sbRpc('vidya_grant_permanent_exit',{p_roll_no:rollNo,p_reason:reason}) : await sbRpc('grant_leave',{p_roll_no:rollNo,p_reason:reason});
-    const lim=document.getElementById('leave-limit')?.value||'';
-    const back=lim==='date'?(document.getElementById('leave-back')?.value||''):'';
-    const mins=/^\d+$/.test(lim)?Number(lim):null;
     let backNote='';
-    if(!isPermanent && (back||mins)){ try{ await sbRpc('set_leave_expected_back',{p_token:String(token),p_date:back||null,p_minutes:mins}); }catch(e){ backNote=' (expected-back date not saved: '+e.message+')'; } }
+    if(!isPermanent){
+      try{ await sbRpc('set_leave_plan',{p_token:String(token),p_type:plan,p_date:plan==='home'?backPick:null}); }
+      catch(e){
+        if(plan==='home'){ try{ await sbRpc('set_leave_expected_back',{p_token:String(token),p_date:backPick,p_minutes:null}); }catch(e2){ backNote=' (return date not saved: '+e2.message+')'; } }
+        else backNote=' (same-day 9 PM rule NOT saved — run migration-v37.sql: '+e.message+')';
+      }
+    }
     closeModal();
     toast(`${isPermanent?'Permanent OUT-only exit approved':'Temporary leave granted'} — gate-pass token: ${token}${backNote}`,backNote?'error':'success');
     await Promise.all([loadLeaves(), loadActivity()]);
