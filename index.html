@@ -4950,7 +4950,7 @@ async function openBookCampaign(id){
   state.bookOpenId=id;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';update();
   try{
     const rows=await sbRpc('vga_book_recipients',{p_distribution_id:id});
-    let on={}; if(bookOnlineOn(id)){ try{ (await sbSelectAll('book_online_added',`?distribution_id=eq.${id}&select=student_id,added_at,added_by_name`)).forEach(x=>on[x.student_id]=x); state.bookOnlineMissing=false; }catch(e){ state.bookOnlineMissing=true; } }
+    let on={}; if(bookOnlineOn(id)){ try{ ((await sbRpc('book_online_list',{p_distribution_id:id}))||[]).forEach(x=>on[x.student_id]=x); state.bookOnlineMissing=false; state.bookOnlineErr=''; }catch(e){ state.bookOnlineMissing=true; state.bookOnlineErr=e.message||''; } }
     if(state.bookOpenId===id){state.bookRecipients=rows||[];state.bookOnlineRows=on;update();}
   }catch(e){if(state.bookOpenId===id){state.bookRecipients=[];toast('Could not load book records: '+e.message,'error');update();}}
 }
@@ -5264,7 +5264,7 @@ function bookSelBarHTML(recipients){
   const n=bookSelPending().length;
   return `<div class="card" style="margin-bottom:14px;border-color:#4f46e5;"><b>🌐 Step 2 — Added online</b>
     <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">Only students already marked <b>Given</b> appear here. Pick them → copy numbers → add them online → press “Mark as added online”.</div>
-    ${state.bookOnlineMissing?'<p style="color:var(--red);font-size:13px;">Run migration-v38.sql in Supabase to enable this step.</p>':''}
+    ${state.bookOnlineMissing?`<p style="color:var(--red);font-size:13px;">Could not load the list — run the latest migration-v38.sql in Supabase. (${esc(state.bookOnlineErr||'')})</p>`:''}
     <div class="book-metrics" style="margin:0 0 10px;"><div class="book-metric"><strong>${given}</strong><span>Given</span></div><div class="book-metric"><strong>${on}</strong><span>Added online</span></div><div class="book-metric"><strong>${pool}</strong><span>Waiting</span></div></div>
     ${pool?`<div class="book-filters" style="align-items:center;">
       <span class="muted">Select first</span>
