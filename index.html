@@ -5322,6 +5322,7 @@ function markSelectedGiven(){
     try{
       const n=await sbRpc('book_online_mark',{p_distribution_id:id,p_student_ids:list.map(r=>r.student_id)});
       try{await sbInsert('activity_log',{type:'book_online',roll_no:'',details:`Marked ${Number(n)||0} student(s) as added online for "${book.title}"`,by_name:state.user.name});}catch(e){}
+      if(!Number(n)){ toast('Nothing was saved. The students must already be marked Given for this book, and be in your permitted batches.','error'); state.bookBusy=false; await openBookCampaign(id); return; }
       state.bookSel=[];
       toast(`${Number(n)||0} marked as added online${Number(n)<list.length?` (${list.length-Number(n)} skipped)`:''}.`,'success');
     }catch(e){ toast(e.message+' (run migration-v38.sql if you have not yet)','error'); }
