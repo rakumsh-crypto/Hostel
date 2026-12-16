@@ -4946,11 +4946,12 @@ async function loadBookCampaigns(){
 function resetBookView(){state.bookSel=[];state.bookSelFor=null;state.bookOpenId=null;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';}
 async function openBookCampaign(id){
   if(!canManageBooks())return;
-  if(state.bookSelFor!==id){state.bookSel=[];state.bookSelFor=id;}
+  if(state.bookSelFor!==id){state.bookSel=[];state.bookSelFor=id;state.bookOnlineRows={};}
   state.bookOpenId=id;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';update();
   try{
     const rows=await sbRpc('vga_book_recipients',{p_distribution_id:id});
-    if(state.bookOpenId===id){state.bookRecipients=rows||[];update();}
+    let on={}; if(bookOnlineOn(id)){ try{ (await sbSelectAll('book_online_added',`?distribution_id=eq.${id}&select=student_id,added_at,added_by_name`)).forEach(x=>on[x.student_id]=x); state.bookOnlineMissing=false; }catch(e){ state.bookOnlineMissing=true; } }
+    if(state.bookOpenId===id){state.bookRecipients=rows||[];state.bookOnlineRows=on;update();}
   }catch(e){if(state.bookOpenId===id){state.bookRecipients=[];toast('Could not load book records: '+e.message,'error');update();}}
 }
 
@@ -4961,7 +4962,12 @@ async function loadBookRules(){
     const m={}; (rows||[]).forEach(r=>{ try{ const v=JSON.parse(r.value); if(v&&Number(v.min)>=0) m[r.key.replace('book_rule_','')]=v; }catch(e){} });
     state.bookRules=m;
   }catch(e){ state.bookRules={}; }
+  try{
+    const o=await sbSelect('app_settings','?key=like.book_online_*&select=key,value'); const f={};
+    (o||[]).forEach(r=>{ if(r.value==='on') f[r.key.replace('book_online_','')]=true; }); state.bookOnline=f;
+  }catch(e){ state.bookOnline={}; }
 }
+function bookOnlineOn(id){ return !!(state.bookOnline||{})[id]; }
 function bookRule(id){ return (state.bookRules||{})[id]||null; }
 function bookPaid(s){ return Number(s.fee_paid)||0; }
 // needVerified = strict mode: the student must have at least one cash/online payment and ALL of them verified ✓
@@ -5043,6 +5049,7 @@ function bookRuleCardHTML(book){
     <div class="manual-row"><input id="book-rule-min" class="manual-input" type="number" min="0" step="1" placeholder="Minimum paid ₹ (empty = no amount limit)" value="${rule?esc(rule.min):''}" ${isAdmin?'':'disabled'} />
       <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;"><input id="book-rule-auto" type="checkbox" style="width:auto;" ${rule&&rule.auto?'checked':''} ${isAdmin?'':'disabled'} /> Mark eligible automatically</label>
       ${isAdmin?`<button class="btn btn-primary" onclick="saveBookRule('${escAttr(book.id)}')">Save rule</button>`:''}</div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);"><input type="checkbox" style="width:auto;" ${bookOnlineOn(book.id)?'checked':''} ${isAdmin?'':'disabled'} onchange="toggleBookOnline('${escAttr(book.id)}',this.checked)" /> <span><b>Special book:</b> unlock Step 2 “Added online” (track which Given students you have added to the online course)</span></label>
     ${rule?`<p class="muted" style="margin-top:8px">Rule: paid ≥ ${fmtMoney(rule.min)}${rule.full?' and fully paid':''}${rule.verified?' and all payments verified ✓':''}${rule.auto?' · automatic':' · manual'} — <b>${qualify}</b> student(s) qualify${waiting?`, <b>${waiting}</b> not yet marked`:''}. ${waiting?`<button class="link-btn" onclick="applyBookRuleNow('${escAttr(book.id)}')">Mark them eligible now</button>`:''}</p>`:''}
   </div>`;
 }
@@ -5077,7 +5084,8 @@ function renderBookDetail(){
   if(!book)return `<div class="card"><p class="empty-hint">Book not found. <button class="link-btn" onclick="resetBookView();update()">Back</button></p></div>`;
   const recipients=state.bookRecipients;
   const q=(state.bookSearch||'').trim().toLowerCase();
-  const filtered=(recipients||[]).filter(r=>(state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+  const onR=state.bookOnlineRows||{};
+  const filtered=(recipients||[]).filter(r=>(state.bookStatus==='all'||(state.bookStatus==='given'?!!r.given_at:state.bookStatus==='waitonline'?(!!r.given_at&&!onR[r.student_id]):state.bookStatus==='online'?!!onR[r.student_id]:!r.given_at))&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
   const given=(recipients||[]).filter(r=>!!r.given_at).length;
   const eligible=(recipients||[]).length;
   return `<div class="toolbar"><button class="btn btn-ghost" onclick="resetBookView();update()">← All books</button>
@@ -5093,15 +5101,15 @@ function renderBookDetail(){
     <button class="btn btn-danger" onclick="revokeAllPending()" ${eligible-given>0?'':'disabled'}>Revoke all pending (${eligible-given})</button></div></div>
   <div class="card" style="margin-bottom:14px"><div class="book-filters">
     <input class="search-input" type="search" id="book-recipient-search" placeholder="Search name, roll or room" value="${esc(state.bookSearch||'')}" oninput="state.bookSearch=this.value;update()" />
-    <select class="select-sm" onchange="state.bookStatus=this.value;update()"><option value="all" ${state.bookStatus==='all'?'selected':''}>All students</option><option value="pending" ${state.bookStatus==='pending'?'selected':''}>Pending</option><option value="given" ${state.bookStatus==='given'?'selected':''}>Given</option></select>
+    <select class="select-sm" onchange="state.bookStatus=this.value;update()"><option value="all" ${state.bookStatus==='all'?'selected':''}>All students</option><option value="pending" ${state.bookStatus==='pending'?'selected':''}>Pending</option><option value="given" ${state.bookStatus==='given'?'selected':''}>Given</option>${bookOnlineOn(book.id)?`<option value="waitonline" ${state.bookStatus==='waitonline'?'selected':''}>Given — not online yet</option><option value="online" ${state.bookStatus==='online'?'selected':''}>Added online</option>`:''}</select>
   </div>
   <div class="manual-row"><input class="manual-input mono" id="book-give-roll" placeholder="Roll number" onkeydown="if(event.key==='Enter')markBookGivenByRoll()" />
     <button class="btn btn-secondary" onclick="markBookGivenByRoll()">Mark Book Given</button></div></div>
   ${bookSelBarHTML(recipients)}
   <div class="card no-pad">${recipients===null?'<p class="empty-hint">Loading…</p>':filtered.length?filtered.map(r=>`<div class="book-line">
-    ${r.given_at?'':`<input type="checkbox" class="book-sel" style="width:auto;margin-right:8px;" ${(state.bookSel||[]).includes(r.student_id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleBookSel('${escAttr(r.student_id)}',this.checked)" />`}
+    ${(bookOnlineOn(book.id)&&r.given_at&&!(state.bookOnlineRows||{})[r.student_id])?`<input type="checkbox" class="book-sel" style="width:auto;margin-right:8px;" ${(state.bookSel||[]).includes(r.student_id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleBookSel('${escAttr(r.student_id)}',this.checked)" />`:''}
     <div class="book-person"><b>${esc(r.name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small>Room ${esc(r.room||'—')}${monthBadge(r.student_id)}${r.given_at?' · Given '+fmtTime(r.given_at):''}${r.given_by_name?' · By '+esc(r.given_by_name):''}</small></div>
-    <div class="book-actions"><span class="book-status ${r.given_at?'given':'eligible'}">${r.given_at?'Book Given':'Eligible · Pending'}</span>
+    <div class="book-actions"><span class="book-status ${r.given_at?'given':'eligible'}">${r.given_at?'Book Given':'Eligible · Pending'}</span>${bookOnlineOn(book.id)&&r.given_at?((state.bookOnlineRows||{})[r.student_id]?`<span class="book-status given" title="${esc(fmtTime((state.bookOnlineRows[r.student_id]||{}).added_at)+' by '+((state.bookOnlineRows[r.student_id]||{}).added_by_name||''))}">🌐 Added online</span><button class="icon-btn icon-danger" title="Undo added online" onclick="unmarkBookOnline('${escAttr(r.student_id)}','${escAttr(r.name)}')">↩ Online</button>`:'<span class="book-status eligible">🌐 Not online yet</span>'):''}
     ${r.given_at?`<button class="icon-btn icon-danger" title="Marked by mistake? Undo" onclick="revokeBookGiven('${escAttr(r.student_id)}','${escAttr(r.name)}')" ${state.bookBusy?'disabled':''}>↩ Undo</button>`:`<button class="btn btn-primary btn-sm" onclick="markBookGiven('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>Mark Given</button><button class="icon-btn icon-danger" title="Remove eligibility" onclick="removeBookEligibility('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>✕</button>`}</div>
   </div>`).join(''):'<p class="empty-hint">No students match this filter.</p>'}</div>`;
 }
@@ -5242,22 +5250,26 @@ async function copyBookNumbers(){
   try{ await navigator.clipboard.writeText(nums.join('\n')); toast(`${nums.length} mobile number(s) copied — paste them where you add students.`,'success'); }
   catch(e){ toast('Could not copy on this device. Use Download pending.','error'); }
 }
-/* ---- Pick N pending students -> copy numbers -> add to the course -> mark them as added ---- */
-function bookSelPending(){ const sel=new Set(state.bookSel||[]); return (state.bookRecipients||[]).filter(r=>!r.given_at&&sel.has(r.student_id)); }
+/* ---- Special books: step 2 "Added online" — only for students already marked Given ---- */
+function bookOnlinePool(){ const on=state.bookOnlineRows||{}; return (state.bookRecipients||[]).filter(r=>r.given_at&&!on[r.student_id]); }
+function bookSelPending(){ const sel=new Set(state.bookSel||[]); return bookOnlinePool().filter(r=>sel.has(r.student_id)); }
 function bookShownPending(){
   const q=(state.bookSearch||'').trim().toLowerCase();
-  return (state.bookRecipients||[]).filter(r=>!r.given_at&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+  return bookOnlinePool().filter(r=>!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q)));
 }
 function bookSelBarHTML(recipients){
+  const book=bookCampaignById(state.bookOpenId); if(!book||!bookOnlineOn(book.id)) return '';
   if(!recipients) return '';
-  const pend=recipients.filter(r=>!r.given_at).length; if(!pend) return '';
+  const given=recipients.filter(r=>r.given_at).length, on=Object.keys(state.bookOnlineRows||{}).length, pool=bookOnlinePool().length;
   const n=bookSelPending().length;
-  return `<div class="card" style="margin-bottom:14px;"><b>Add in batches</b>
-    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">1) Pick how many → 2) Copy their numbers → 3) Add them to the course → 4) Press “Mark as added”. No Excel needed; every student marked is recorded with your name and time.</div>
-    <div class="book-filters" style="align-items:center;">
+  return `<div class="card" style="margin-bottom:14px;border-color:#4f46e5;"><b>🌐 Step 2 — Added online</b>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">Only students already marked <b>Given</b> appear here. Pick them → copy numbers → add them online → press “Mark as added online”.</div>
+    ${state.bookOnlineMissing?'<p style="color:var(--red);font-size:13px;">Run migration-v38.sql in Supabase to enable this step.</p>':''}
+    <div class="book-metrics" style="margin:0 0 10px;"><div class="book-metric"><strong>${given}</strong><span>Given</span></div><div class="book-metric"><strong>${on}</strong><span>Added online</span></div><div class="book-metric"><strong>${pool}</strong><span>Waiting</span></div></div>
+    ${pool?`<div class="book-filters" style="align-items:center;">
       <span class="muted">Select first</span>
-      <input id="book-sel-n" type="number" min="1" max="${pend}" class="search-input" style="min-width:80px;max-width:100px" placeholder="e.g. 50" onkeydown="if(event.key==='Enter')bookSelectFirstN()" />
-      <span class="muted">of ${pend} pending</span>
+      <input id="book-sel-n" type="number" min="1" max="${pool}" class="search-input" style="min-width:80px;max-width:100px" placeholder="e.g. 50" onkeydown="if(event.key==='Enter')bookSelectFirstN()" />
+      <span class="muted">of ${pool} waiting</span>
       <button class="btn btn-secondary btn-sm" onclick="bookSelectFirstN()">Select</button>
       <button class="link-btn" onclick="bookSelectShown(true)">All shown</button>
       <button class="link-btn" onclick="bookSelectShown(false)">Clear</button>
@@ -5266,24 +5278,24 @@ function bookSelBarHTML(recipients){
       <b id="book-sel-count">${n} selected</b>
       <button class="btn btn-secondary btn-sm" onclick="copySelectedNumbers()" ${n?'':'disabled'} id="book-sel-copy">📋 Copy numbers</button>
       <button class="btn btn-secondary btn-sm" onclick="exportSelectedBook()" ${n?'':'disabled'} id="book-sel-dl">⬇ Download</button>
-      <button class="btn btn-primary btn-sm" onclick="markSelectedGiven()" ${n?'':'disabled'} id="book-sel-mark">✓ Mark ${n} as added</button>
-    </div></div>`;
+      <button class="btn btn-primary btn-sm" onclick="markSelectedGiven()" ${n?'':'disabled'} id="book-sel-mark">✓ Mark ${n} as added online</button>
+    </div>`:'<p class="muted">Nobody is waiting — mark students as Given first.</p>'}</div>`;
 }
 function bookSelRefreshBar(){
   const n=bookSelPending().length;
   const set=(id,fn)=>{const e=document.getElementById(id);if(e)fn(e);};
   set('book-sel-count',e=>e.textContent=n+' selected');
   ['book-sel-copy','book-sel-dl','book-sel-mark'].forEach(i=>set(i,e=>e.disabled=!n));
-  set('book-sel-mark',e=>e.textContent=`✓ Mark ${n} as added`);
+  set('book-sel-mark',e=>e.textContent=`✓ Mark ${n} as added online`);
 }
 function toggleBookSel(id,on){ const a=new Set(state.bookSel||[]); on?a.add(id):a.delete(id); state.bookSel=[...a]; bookSelRefreshBar(); }
 function bookSelectFirstN(){
   const n=parseInt(document.getElementById('book-sel-n')?.value,10);
   if(!n||n<1){toast('Enter how many students to select.','error');return;}
   const list=bookShownPending();
-  if(!list.length){toast('No pending students shown.','error');return;}
+  if(!list.length){toast('No waiting students shown.','error');return;}
   state.bookSel=list.slice(0,n).map(r=>r.student_id);
-  if(n>list.length)toast(`Only ${list.length} pending — selected all of them.`);
+  if(n>list.length)toast(`Only ${list.length} waiting — selected all of them.`);
   update();
 }
 function bookSelectShown(on){ state.bookSel=on?bookShownPending().map(r=>r.student_id):[]; update(); }
@@ -5305,20 +5317,32 @@ function exportSelectedBook(){
 function markSelectedGiven(){
   if(!canManageBooks()||state.bookBusy)return;
   const id=state.bookOpenId, book=bookCampaignById(id); const list=bookSelPending(); if(!book||!list.length)return;
-  confirmAction(`Mark these ${list.length} selected student(s) as ADDED for "${book.title}"? Do this only after you have actually added them. Each can be undone one by one.`,async()=>{
-    state.bookBusy=true; let ok=0, fail=0; const done=new Set();
+  confirmAction(`Mark these ${list.length} selected student(s) as ADDED ONLINE for "${book.title}"? Do this only after you have actually added them. Each can be undone one by one.`,async()=>{
+    state.bookBusy=true;
     try{
-      for(let i=0;i<list.length;i+=5){
-        const chunk=list.slice(i,i+5);
-        const res=await Promise.allSettled(chunk.map(r=>sbRpc('vga_book_give',{p_distribution_id:id,p_student_id:r.student_id})));
-        res.forEach((x,k)=>{ if(x.status==='fulfilled'){ok++;done.add(chunk[k].student_id);} else fail++; });
-      }
-      try{await sbInsert('activity_log',{type:'book_give',roll_no:'',details:`Marked ${ok} selected student(s) as added for "${book.title}"`,by_name:state.user.name});}catch(e){}
-    } finally { state.bookBusy=false; }
-    state.bookSel=(state.bookSel||[]).filter(x=>!done.has(x));
+      const n=await sbRpc('book_online_mark',{p_distribution_id:id,p_student_ids:list.map(r=>r.student_id)});
+      try{await sbInsert('activity_log',{type:'book_online',roll_no:'',details:`Marked ${Number(n)||0} student(s) as added online for "${book.title}"`,by_name:state.user.name});}catch(e){}
+      state.bookSel=[];
+      toast(`${Number(n)||0} marked as added online${Number(n)<list.length?` (${list.length-Number(n)} skipped)`:''}.`,'success');
+    }catch(e){ toast(e.message+' (run migration-v38.sql if you have not yet)','error'); }
+    finally{ state.bookBusy=false; }
     await Promise.all([openBookCampaign(id),loadBookCampaigns()]);
-    toast(`${ok} marked as added${fail?`, ${fail} failed — still selected`:''}.`,fail?'error':'success');
   });
+}
+async function unmarkBookOnline(studentId,name){
+  if(!canManageBooks()||state.bookBusy)return; const id=state.bookOpenId;
+  confirmAction(`Undo "added online" for ${name}? They will go back to the waiting list.`,async()=>{
+    try{ await sbRpc('book_online_unmark',{p_distribution_id:id,p_student_id:studentId}); await openBookCampaign(id); toast('Undone.','success'); }
+    catch(e){ toast(e.message,'error'); }
+  });
+}
+async function toggleBookOnline(bookId,on){
+  if(state.user?.role!=='admin'){toast('Only the admin can unlock this step.','error');return;}
+  try{
+    if(on) await sbUpsert('app_settings',{key:'book_online_'+bookId,value:'on'},'key'); else await sbDelete('app_settings',`?key=eq.book_online_${bookId}`);
+    state.bookOnline=state.bookOnline||{}; if(on)state.bookOnline[bookId]=true; else delete state.bookOnline[bookId];
+    state.bookSel=[]; await openBookCampaign(bookId); toast(on?'Step 2 unlocked for this book.':'Step 2 turned off.','success');
+  }catch(e){ toast(e.message,'error'); update(); }
 }
 function markShownPendingGiven(){
   if(!canManageBooks()||state.bookBusy)return;
