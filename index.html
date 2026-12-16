@@ -533,6 +533,7 @@ button.ver-badge{cursor:pointer;}
 .book-metric{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:13px;}
 .book-metric strong{display:block;font-size:23px;color:var(--ink);}
 .book-metric span{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--ink-soft);font-weight:700;}
+.book-sel+.book-person{flex:1;min-width:0;}
 .book-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-bottom:1px solid var(--border);}
 .book-line:last-child{border-bottom:none;}
 .book-person{min-width:0;flex:1 1 160px;}
@@ -946,29 +947,51 @@ function sortStudentsList(list){
   else if (state.sortBy==='newest') arr.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   return arr;
 }
-const SEARCH_FIELDS=[['all','Everything'],['basic','Name / Roll / Room'],['mobile','Mobile number'],['parent','Father / Mother'],['address','Address / City'],['batch','Batch']];
-function studentMatchesQuery(s,q,field){
-  const lc=v=>String(v==null?'':v).toLowerCase();
-  const basic=[s.roll_no,s.name,s.room].map(lc);
-  const parent=[s.father_name,s.mother_name].map(lc);
-  const address=[s.addr_village_town,s.addr_po,s.addr_ps,s.addr_district,s.addr_state,s.addr_pin].map(lc);
-  const hit=arr=>arr.some(v=>v.includes(q));
-  const digits=q.replace(/\D/g,'');
-  const mobile=()=>{ if(digits.length<3)return false; return parseContacts(s.contacts).some(c=>String(c.phone||'').replace(/\D/g,'').includes(digits)); };
-  const batch=()=>hit([lc(batchName(s.batch_id)),...memberBatchIds(s).map(id=>lc(batchName(id)))]);
-  switch(field){
-    case 'basic': return hit(basic);
-    case 'mobile': return mobile();
-    case 'parent': return hit(parent);
-    case 'address': return hit(address);
-    case 'batch': return batch();
-    default: return hit(basic)||hit(parent)||hit(address)||mobile()||batch();
-  }
+/* ---------- Advanced search (separate from the quick search box) ---------- */
+function advMatches(s,a){
+  const lc=v=>String(v==null?'':v).toLowerCase(), has=(arr,q)=>arr.some(v=>lc(v).includes(q));
+  const t=k=>(a[k]||'').trim().toLowerCase();
+  if(t('name') && !has([s.name,s.roll_no],t('name'))) return false;
+  if(t('room') && !has([s.room],t('room'))) return false;
+  if(t('father') && !has([s.father_name],t('father'))) return false;
+  if(t('mother') && !has([s.mother_name],t('mother'))) return false;
+  if(t('place') && !has([s.addr_village_town,s.addr_po,s.addr_ps,s.addr_district,s.addr_state,s.addr_pin,s.address],t('place'))) return false;
+  if(t('batch') && !has([batchName(s.batch_id),...memberBatchIds(s).map(id=>batchName(id))],t('batch'))) return false;
+  const d=(a.mobile||'').replace(/\D/g,'');
+  if(d && !parseContacts(s.contacts).some(c=>String(c.phone||'').replace(/\D/g,'').includes(d))) return false;
+  return true;
+}
+function advActive(a){return ['name','room','father','mother','place','batch','mobile'].some(k=>(a[k]||'').trim());}
+function advResults(){const a=state.adv||{};return advActive(a)?visibleStudents().filter(s=>advMatches(s,a)):[];}
+function openAdvSearch(){state.adv=state.adv||{};state.modal={type:'advSearch'};update();setTimeout(()=>document.getElementById('adv-mobile')?.focus(),50);}
+function advSet(k,v){state.adv=state.adv||{};state.adv[k]=v;update();}
+function advClear(){state.adv={};update();}
+function advView(v){state.studentsView=v;resetStudentsPagination();loadStudents().then(update);}
+function advSearchModalHTML(){
+  const a=state.adv||{}, res=advResults(), active=advActive(a), view=state.studentsView||'active';
+  const inp=(k,label,ph,mode)=>`<label>${label}<input id="adv-${k}" ${mode?`inputmode="${mode}"`:''} placeholder="${ph}" value="${esc(a[k]||'')}" oninput="advSet('${k}',this.value)" /></label>`;
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg">
+    <h3>🔎 Advanced search</h3>
+    <div class="muted" style="margin-bottom:8px;">Fill any boxes — students must match all of them. Searching in: 
+      <span class="segmented"><button class="${view==='active'?'active':''}" onclick="advView('active')">Active students</button><button class="${view==='recycle'?'active':''}" onclick="advView('recycle')">Recycle bin</button></span></div>
+    <div class="form-grid two-col">
+      ${inp('mobile','Mobile number','any part, e.g. 98765','tel')}
+      ${inp('father',"Father's name",'e.g. Mohan')}
+      ${inp('mother',"Mother's name",'e.g. Sita')}
+      ${inp('place','Village / city / district / PIN','e.g. Patna')}
+      ${inp('batch','Batch','e.g. AD26')}
+      ${inp('room','Room','e.g. 101')}
+      ${inp('name','Name or roll no','e.g. Ravi or VGA12')}
+    </div>
+    <div style="margin:10px 0;display:flex;gap:8px;align-items:center;"><b>${active?res.length+' found':'Type in any box to search'}</b>${active?'<button class="btn btn-ghost btn-sm" onclick="advClear()">Clear</button>':''}</div>
+    ${res.length?`<div class="dues-list" style="max-height:46vh;overflow:auto;">${res.slice(0,60).map(s=>{const ph=guardianPhone(s);return `<div class="dues-row"><div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')} · ${esc(batchName(s.batch_id)||'')}${s.father_name?' · F: '+esc(s.father_name):''}${s.addr_district?' · '+esc(s.addr_district):''}</small></div>
+      <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${ph.length===10?'91'+ph:ph}">📞 Call</a>`:''}</div></div>`;}).join('')}</div>${res.length>60?'<p class="muted">Showing the first 60 — add more details to narrow it.</p>':''}`:''}
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
 }
 function filteredStudents(){
   const q = (state.search||'').trim().toLowerCase();
   let list = visibleStudents();
-  if (q) list = list.filter(s => studentMatchesQuery(s,q,state.searchField||'all'));
+  if (q) list = list.filter(s => (s.roll_no||'').toLowerCase().includes(q) || (s.name||'').toLowerCase().includes(q) || (s.room||'').toLowerCase().includes(q));
   if (state.duesFilter==='due') list = list.filter(s=>(s.fee_total||0)>(s.fee_paid||0));
   else if (state.duesFilter==='paid') list = list.filter(s=>(s.fee_total||0)<=(s.fee_paid||0));
   if(false && state.studentAssignmentId && state.studentAssignmentReceipt!=='any'){
@@ -2405,8 +2428,8 @@ function renderStudentsTab(){
   const canAdd = canDo('add_student');
   const rooms=[...new Set(visibleStudents().map(x=>String(x.room||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   return `<div class="toolbar">
-    <input id="search-input" class="search-input" placeholder="${state.searchField==='mobile'?'Search mobile number…':state.searchField==='parent'?'Search father / mother name…':state.searchField==='address'?'Search village, city, district, PIN…':state.searchField==='batch'?'Search batch…':'Search name, roll, mobile, father, city…'}" value="${esc(state.search)}" oninput="onSearchInput(this.value)" />
-    <select class="select-sm" aria-label="Search in" onchange="state.searchField=this.value;resetStudentsPagination();update()">${SEARCH_FIELDS.map(f=>`<option value="${f[0]}" ${(state.searchField||'all')===f[0]?'selected':''}>Search in: ${f[1]}</option>`).join('')}</select>
+    <input id="search-input" class="search-input" placeholder="Search by roll no, name, or room…" value="${esc(state.search)}" oninput="onSearchInput(this.value)" />
+    <button class="btn btn-secondary" onclick="openAdvSearch()">🔎 Advanced search</button>
     <div class="toolbar-actions">
       <select class="select-sm" onchange="setSortBy(this.value)">
         <option value="name" ${state.sortBy==='name'?'selected':''}>Sort: Name</option>
@@ -4920,9 +4943,10 @@ async function loadBookCampaigns(){
     void applyAllBookRules();
   }catch(e){state.bookCampaigns=[];toast('Book distribution unavailable: '+e.message,'error');}
 }
-function resetBookView(){state.bookOpenId=null;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';}
+function resetBookView(){state.bookSel=[];state.bookSelFor=null;state.bookOpenId=null;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';}
 async function openBookCampaign(id){
   if(!canManageBooks())return;
+  if(state.bookSelFor!==id){state.bookSel=[];state.bookSelFor=id;}
   state.bookOpenId=id;state.bookRecipients=null;state.bookSearch='';state.bookStatus='all';update();
   try{
     const rows=await sbRpc('vga_book_recipients',{p_distribution_id:id});
@@ -5073,7 +5097,9 @@ function renderBookDetail(){
   </div>
   <div class="manual-row"><input class="manual-input mono" id="book-give-roll" placeholder="Roll number" onkeydown="if(event.key==='Enter')markBookGivenByRoll()" />
     <button class="btn btn-secondary" onclick="markBookGivenByRoll()">Mark Book Given</button></div></div>
+  ${bookSelBarHTML(recipients)}
   <div class="card no-pad">${recipients===null?'<p class="empty-hint">Loading…</p>':filtered.length?filtered.map(r=>`<div class="book-line">
+    ${r.given_at?'':`<input type="checkbox" class="book-sel" style="width:auto;margin-right:8px;" ${(state.bookSel||[]).includes(r.student_id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleBookSel('${escAttr(r.student_id)}',this.checked)" />`}
     <div class="book-person"><b>${esc(r.name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small>Room ${esc(r.room||'—')}${monthBadge(r.student_id)}${r.given_at?' · Given '+fmtTime(r.given_at):''}${r.given_by_name?' · By '+esc(r.given_by_name):''}</small></div>
     <div class="book-actions"><span class="book-status ${r.given_at?'given':'eligible'}">${r.given_at?'Book Given':'Eligible · Pending'}</span>
     ${r.given_at?`<button class="icon-btn icon-danger" title="Marked by mistake? Undo" onclick="revokeBookGiven('${escAttr(r.student_id)}','${escAttr(r.name)}')" ${state.bookBusy?'disabled':''}>↩ Undo</button>`:`<button class="btn btn-primary btn-sm" onclick="markBookGiven('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>Mark Given</button><button class="icon-btn icon-danger" title="Remove eligibility" onclick="removeBookEligibility('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>✕</button>`}</div>
@@ -5215,6 +5241,84 @@ async function copyBookNumbers(){
   if(!nums.length){toast('No pending students with a mobile number.','error');return;}
   try{ await navigator.clipboard.writeText(nums.join('\n')); toast(`${nums.length} mobile number(s) copied — paste them where you add students.`,'success'); }
   catch(e){ toast('Could not copy on this device. Use Download pending.','error'); }
+}
+/* ---- Pick N pending students -> copy numbers -> add to the course -> mark them as added ---- */
+function bookSelPending(){ const sel=new Set(state.bookSel||[]); return (state.bookRecipients||[]).filter(r=>!r.given_at&&sel.has(r.student_id)); }
+function bookShownPending(){
+  const q=(state.bookSearch||'').trim().toLowerCase();
+  return (state.bookRecipients||[]).filter(r=>!r.given_at&&(!q||[r.name,r.roll_no,r.room].some(v=>String(v||'').toLowerCase().includes(q))));
+}
+function bookSelBarHTML(recipients){
+  if(!recipients) return '';
+  const pend=recipients.filter(r=>!r.given_at).length; if(!pend) return '';
+  const n=bookSelPending().length;
+  return `<div class="card" style="margin-bottom:14px;"><b>Add in batches</b>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">1) Pick how many → 2) Copy their numbers → 3) Add them to the course → 4) Press “Mark as added”. No Excel needed; every student marked is recorded with your name and time.</div>
+    <div class="book-filters" style="align-items:center;">
+      <span class="muted">Select first</span>
+      <input id="book-sel-n" type="number" min="1" max="${pend}" class="search-input" style="min-width:80px;max-width:100px" placeholder="e.g. 50" onkeydown="if(event.key==='Enter')bookSelectFirstN()" />
+      <span class="muted">of ${pend} pending</span>
+      <button class="btn btn-secondary btn-sm" onclick="bookSelectFirstN()">Select</button>
+      <button class="link-btn" onclick="bookSelectShown(true)">All shown</button>
+      <button class="link-btn" onclick="bookSelectShown(false)">Clear</button>
+    </div>
+    <div class="book-filters" style="margin-top:10px;align-items:center;">
+      <b id="book-sel-count">${n} selected</b>
+      <button class="btn btn-secondary btn-sm" onclick="copySelectedNumbers()" ${n?'':'disabled'} id="book-sel-copy">📋 Copy numbers</button>
+      <button class="btn btn-secondary btn-sm" onclick="exportSelectedBook()" ${n?'':'disabled'} id="book-sel-dl">⬇ Download</button>
+      <button class="btn btn-primary btn-sm" onclick="markSelectedGiven()" ${n?'':'disabled'} id="book-sel-mark">✓ Mark ${n} as added</button>
+    </div></div>`;
+}
+function bookSelRefreshBar(){
+  const n=bookSelPending().length;
+  const set=(id,fn)=>{const e=document.getElementById(id);if(e)fn(e);};
+  set('book-sel-count',e=>e.textContent=n+' selected');
+  ['book-sel-copy','book-sel-dl','book-sel-mark'].forEach(i=>set(i,e=>e.disabled=!n));
+  set('book-sel-mark',e=>e.textContent=`✓ Mark ${n} as added`);
+}
+function toggleBookSel(id,on){ const a=new Set(state.bookSel||[]); on?a.add(id):a.delete(id); state.bookSel=[...a]; bookSelRefreshBar(); }
+function bookSelectFirstN(){
+  const n=parseInt(document.getElementById('book-sel-n')?.value,10);
+  if(!n||n<1){toast('Enter how many students to select.','error');return;}
+  const list=bookShownPending();
+  if(!list.length){toast('No pending students shown.','error');return;}
+  state.bookSel=list.slice(0,n).map(r=>r.student_id);
+  if(n>list.length)toast(`Only ${list.length} pending — selected all of them.`);
+  update();
+}
+function bookSelectShown(on){ state.bookSel=on?bookShownPending().map(r=>r.student_id):[]; update(); }
+async function copySelectedNumbers(){
+  const rows=bookSelPending(); const nums=rows.map(r=>studentMobileOf(r.student_id)).filter(Boolean);
+  if(!nums.length){toast('None of the selected students has a mobile number.','error');return;}
+  try{ await navigator.clipboard.writeText(nums.join('\n')); toast(`${nums.length} number(s) copied${nums.length<rows.length?` (${rows.length-nums.length} have no number)`:''}.`,'success'); }
+  catch(e){ toast('Could not copy on this device. Use Download.','error'); }
+}
+function exportSelectedBook(){
+  const book=bookCampaignById(state.bookOpenId); const rows=bookSelPending(); if(!book||!rows.length)return;
+  const lines=['RollNo,Name,StudentMobile,GuardianMobile,Room'].concat(rows.map(r=>{
+    const st=state.students.find(x=>x.id===r.student_id)||{}; const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone)); const isStu=c=>/student|self/i.test(c.label||'');
+    const sp=(cs.find(isStu)||{}).phone||'', gp=(cs.find(c=>!isStu(c))||{}).phone||'';
+    return [csvEscape(r.roll_no),csvEscape(r.name),csvTextCell(sp),csvTextCell(gp),csvEscape(r.room||'')].join(',');
+  }));
+  downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}-selected.csv`,'text/csv');
+}
+function markSelectedGiven(){
+  if(!canManageBooks()||state.bookBusy)return;
+  const id=state.bookOpenId, book=bookCampaignById(id); const list=bookSelPending(); if(!book||!list.length)return;
+  confirmAction(`Mark these ${list.length} selected student(s) as ADDED for "${book.title}"? Do this only after you have actually added them. Each can be undone one by one.`,async()=>{
+    state.bookBusy=true; let ok=0, fail=0; const done=new Set();
+    try{
+      for(let i=0;i<list.length;i+=5){
+        const chunk=list.slice(i,i+5);
+        const res=await Promise.allSettled(chunk.map(r=>sbRpc('vga_book_give',{p_distribution_id:id,p_student_id:r.student_id})));
+        res.forEach((x,k)=>{ if(x.status==='fulfilled'){ok++;done.add(chunk[k].student_id);} else fail++; });
+      }
+      try{await sbInsert('activity_log',{type:'book_give',roll_no:'',details:`Marked ${ok} selected student(s) as added for "${book.title}"`,by_name:state.user.name});}catch(e){}
+    } finally { state.bookBusy=false; }
+    state.bookSel=(state.bookSel||[]).filter(x=>!done.has(x));
+    await Promise.all([openBookCampaign(id),loadBookCampaigns()]);
+    toast(`${ok} marked as added${fail?`, ${fail} failed — still selected`:''}.`,fail?'error':'success');
+  });
 }
 function markShownPendingGiven(){
   if(!canManageBooks()||state.bookBusy)return;
@@ -6470,6 +6574,7 @@ function renderModal(){
     case 'missingPaymentCheck': return missingPaymentCheckModalHTML(state.modal);
     case 'logoUpload': return logoUploadModalHTML(state.modal);
     case 'alerts': return alertsModalHTML();
+    case 'advSearch': return advSearchModalHTML();
     case 'changepw': return changePasswordModalHTML();
     case 'confirm': return `<div class="modal-overlay"><div class="modal modal-sm"><p>${esc(state.modal.message)}</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-danger" onclick="runConfirmedAction()">Confirm</button></div></div></div>`;
     default: return '';
