@@ -979,6 +979,7 @@ function filteredStudents(){
   if(state.statusFilter==='out')list=list.filter(st=>state.leaves.some(l=>l.student_id===st.id&&l.status==='out'&&!l.is_permanent));
   if(state.statusFilter==='permitted')list=list.filter(st=>state.leaves.some(l=>l.student_id===st.id&&l.status==='approved'));
   if(state.statusFilter==='multibatch')list=list.filter(st=>memberBatchIds(st).length>1);
+  if(state.statusFilter==='trial')list=list.filter(st=>!!trialInfo(st));
   if(state.statusFilter==='permanent')list=list.filter(st=>String(st.archived_reason||'').toLowerCase().includes('permanent')||state.leaves.some(l=>l.student_id===st.id&&l.is_permanent&&l.status==='out'));
   if (state.regFrom || state.regTo) list = filterByDate(list, state.regFrom, state.regTo, 'created_at');
   return sortStudentsList(list);
@@ -1616,6 +1617,7 @@ function renderTopbar(){
     <div class="topbar-title">${capitalizeTab(tab)}</div>
     <div class="topbar-user">
       ${renderBatchSelector()}
+      ${bellHTML()}
       <span class="role-badge role-${state.user.role}">${esc(state.user.role)}</span>
       <span class="user-name">${esc(state.user.name)}</span>
       <button class="account-icon-btn" title="Text size (${esc(state.fontSize||'normal')})" onclick="cycleFontSize()">${fontSizeIcon()}</button>
@@ -2381,6 +2383,7 @@ function renderStudentCard(s){
     </div>
     ${memberBatchIds(s).length>1?`<div class="batch-pills">${batchPills(s)}</div>`:''}
     ${state.studentsView==='recycle'?`<span class="badge badge-student_archive">${String(s.archived_reason||'').startsWith('permanent')?'Permanent exit':'Archived'}</span>`:''}
+    ${trialPillHTML(s)}
     ${monthly && monthly.is_overdue ? `<span class="out-pill" style="background:var(--red-soft);color:var(--red);">⏰ Overdue this month</span>` : ''}
     ${leave && leave.status==='out' ? `<span class="out-pill">● Out since ${fmtTime(leave.out_at)}</span>` : leave? `<span class="out-pill" style="background:var(--amber-soft);color:var(--amber);">● Permitted · token ${esc(leave.token||'')}</span>` : ''}
     <div class="sc-meta"><span>${esc(s.room||'—')} · <span class="mono">${esc(studentBatchLabels(s))}</span></span><span class="${due>0?'text-due':'text-paid'}">${due>0?fmtMoney(due):'Paid'}</span></div>
@@ -2418,7 +2421,7 @@ function renderStudentsTab(){
         <option value="paid" ${state.duesFilter==='paid'?'selected':''}>Show: Fully paid</option>
       </select>
       <select class="select-sm" aria-label="Student status" onchange="setStatusFilter(this.value)">
-        ${[['all','All statuses'],['out','Currently out'],['permitted','Leave approved'],['multibatch','Multiple batches'],['permanent','Permanent exit']].map(([v,label])=>`<option value="${v}" ${state.statusFilter===v?'selected':''}>${label}</option>`).join('')}
+        ${[['all','All statuses'],['out','Currently out'],['permitted','Leave approved'],['multibatch','Multiple batches'],['trial','Trial stays'],['permanent','Permanent exit']].map(([v,label])=>`<option value="${v}" ${state.statusFilter===v?'selected':''}>${label}</option>`).join('')}
       </select>
       <select class="select-sm" aria-label="Room filter" onchange="setRoomFilter(this.value)"><option value="">All rooms</option>
         ${rooms.map(r=>`<option value="${esc(r)}" ${state.roomFilter===r?'selected':''}>Room ${esc(r)}</option>`).join('')}
@@ -2859,6 +2862,10 @@ function studentFormModalHTML(existing, contacts){
         </select></label>
         <label>Fee amount (₹)<input id="f-feetotal" type="number" value="${initialFeeAmount}" /></label>
       </div>
+      ${(!isEdit && !readmit) ? `<div class="form-grid two-col" id="sf-stay">
+        <label>Stay type<select id="f-stay" onchange="document.getElementById('f-trial-wrap').style.display=this.value==='trial'?'':'none'"><option value="regular">Regular admission</option><option value="trial">Temporary trial stay</option></select></label>
+        <label id="f-trial-wrap" style="display:none">Trial ends on<input type="date" id="f-trial-until" min="${dateStrPlus(1)}" max="${dateStrPlus(120)}" /></label>
+      </div>` : ''}
       ${isEdit ? `
       <div class="form-grid">
         <label>Fee paid so far<div style="margin-top:5px; padding:10px 11px; background:var(--input-bg); border:1.5px solid var(--border); border-radius:9px;">${fmtMoney(s.fee_paid)} <span class="muted">— use "Record a payment" in their profile to add more</span></div></label>
@@ -2927,6 +2934,11 @@ async function submitStudentForm(){
   const payload = { name, room, gender, batch_id:batchId, father_name:father, mother_name:mother,
     addr_village_town:addrVillage, addr_po:addrPo, addr_ps:addrPs, addr_district:addrDistrict, addr_state:addrState, addr_pin:addrPin,
     contacts, fee_mode:feeMode, fee_total:feeTotal };
+  if(!originalRollNo && !readmit && document.getElementById('f-stay')?.value==='trial'){
+    const tu=document.getElementById('f-trial-until')?.value||'';
+    if(!tu||tu<=localDateStr()||tu>dateStrPlus(120)){toast('Choose a trial end date within the next 120 days.','error');return;}
+    payload.trial_until=tu;
+  }
   const args = { rollNo, name, payload, originalRollNo, photoFile, cashPaid, onlinePaid, initUid, initBank, selectedBatchIds, cashRecv, bankRecv, readmit };
 
   // Hard block: roll number already belongs to someone else — checked via RPC so this
@@ -3229,6 +3241,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
           ${currentLeave ? `<span class="out-pill" style="margin-top:6px;">● ${currentLeave.status==='out'?'Out since '+fmtTime(currentLeave.out_at):'Permitted · token '+esc(currentLeave.token||'')}</span>` : ''}
         </div>
       </div>
+      ${trialBoxHTML(s)}
       <div class="profile-grid">
         <div><span class="muted">Room</span><div>${esc(s.room||'—')}</div></div>
         <div><span class="muted">Gender</span><div>${s.gender?esc(s.gender):'—'}</div></div>
@@ -4250,6 +4263,75 @@ function overdueMins(l){
 function overdueDays(l){ return overdueMins(l); }   // kept for older callers: any value > 0 means overdue
 function lateText(m){ return m<60?`${m} min`:m<1440?`${Math.floor(m/60)}h ${m%60}m`:`${Math.floor(m/1440)} day${Math.floor(m/1440)===1?'':'s'}`; }
 function allowedText(l){ return l.allowed_minutes?`${l.allowed_minutes/60} hour${l.allowed_minutes===60?'':'s'} from OUT`:(l.expected_back?`by ${l.expected_back}`:''); }
+/* ---------- Trial stays, alerts and the bell ---------- */
+function dateStrPlus(n){return localDateStr(new Date(Date.now()+n*86400000));}
+function trialInfo(s){
+  if(!s||!s.trial_until||s.archived) return null;
+  const end=new Date(s.trial_until+'T00:00:00').getTime(), today=new Date(localDateStr()+'T00:00:00').getTime();
+  return {until:s.trial_until,days:Math.round((end-today)/86400000)};
+}
+function trialText(t){return t.days<0?`Trial ended ${-t.days} day${-t.days===1?'':'s'} ago`:t.days===0?'Trial ends today':`Trial · ${t.days} day${t.days===1?'':'s'} left`;}
+function trialPillHTML(s){
+  const t=trialInfo(s);if(!t)return '';
+  const bad=t.days<=0,warn=t.days<=2;
+  return `<span class="out-pill" style="background:${bad?'var(--red-soft)':warn?'var(--amber-soft)':'#eef2ff'};color:${bad?'var(--red)':warn?'var(--amber)':'#4338ca'};">🧪 ${esc(trialText(t))}</span>`;
+}
+function trialBoxHTML(s){
+  const t=trialInfo(s);if(!t)return '';
+  const isAdmin=state.user.role==='admin', roll=escAttr(s.roll_no);
+  return `<div class="card" style="margin:10px 0;border-color:${t.days<=0?'var(--red)':'var(--border)'};"><b>🧪 Temporary trial stay</b>
+    <div class="muted" style="margin:4px 0 8px;">Ends on ${esc(t.until)} — ${esc(trialText(t))}. Nothing happens automatically.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      ${isAdmin?`<button class="btn btn-primary btn-sm" onclick="trialConvert('${roll}')">Convert to full admission</button>
+      <input type="date" id="trial-ext" min="${dateStrPlus(1)}" style="max-width:150px;" /><button class="btn btn-secondary btn-sm" onclick="trialExtend('${roll}')">Extend</button>`:''}
+      ${(isAdmin||canDo('grant_leave'))?`<button class="btn btn-danger btn-sm" onclick="trialExit('${roll}')">End trial (exit)…</button>`:''}
+      ${(!isAdmin&&!canDo('grant_leave'))?'<span class="muted">You do not have permission to end a trial.</span>':''}</div></div>`;
+}
+function trialConvert(roll){
+  confirmAction('Convert this trial student to a full admission? The trial end date will be removed.',async()=>{
+    try{await sbRpc('trial_action',{p_roll_no:roll,p_action:'convert'});await refreshOneStudent(roll);toast('Converted to full admission.','success');openStudentProfile(roll);}
+    catch(e){toast(e.message,'error');}
+  });
+}
+async function trialExtend(roll){
+  const d=document.getElementById('trial-ext')?.value||'';if(!d){toast('Pick the new end date first.','error');return;}
+  try{await sbRpc('trial_action',{p_roll_no:roll,p_action:'extend',p_until:d});await refreshOneStudent(roll);toast('Trial extended.','success');openStudentProfile(roll);}
+  catch(e){toast(e.message,'error');}
+}
+function trialExit(roll){
+  openGrantLeaveModal(roll);
+  setTimeout(()=>{const k=document.getElementById('leave-kind');if(k){k.value='permanent';onLeaveKindChange();}const r=document.getElementById('leave-reason');if(r&&!r.value)r.value='Trial period ended';},80);
+}
+function waLink(phone,msg){const ph=String(phone||'').replace(/\D/g,'');if(!ph)return '';const n=ph.length===10?'91'+ph:ph;return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;}
+function alertItems(){
+  if(!state.user||isAttendanceOnly())return [];
+  const items=[], ids=visibleStudentIds(), byId=id=>state.students.find(x=>x.id===id)||{};
+  const now=Date.now(), hrs=t=>(now-new Date(t).getTime())/3600000;
+  overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
+    items.push({sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:`Dear Guardian, ${nm} (${rl}) has not returned to the hostel in time. Please contact the hostel office.`});});
+  visibleStudents().filter(s=>!s.archived).forEach(s=>{const t=trialInfo(s);if(!t||t.days>2)return;
+    items.push({sev:t.days<0?3:2,icon:'🧪',title:`${s.name}: ${trialText(t)}`,sub:`${s.roll_no} · trial end ${t.until} — convert, extend or exit`,roll:s.roll_no,stu:s,msg:`Dear Guardian, the trial stay of ${s.name} (${s.roll_no}) at the hostel ends on ${t.until}. Please contact the hostel office.`});});
+  (state.leaves||[]).forEach(l=>{if(!ids.has(l.student_id))return;const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
+    if(l.status==='approved'&&l.is_permanent&&hrs(l.created_at)>6)items.push({sev:2,icon:'🚪',title:`${nm}: permanent-exit token not used yet`,sub:`${rl} · issued ${fmtDuration(l.created_at)} ago — student has not been scanned OUT`,roll:rl,stu:f,msg:''});
+    else if(l.status==='approved'&&!l.is_permanent&&hrs(l.created_at)>72)items.push({sev:2,icon:'⌛',title:`${nm}: pass expired unused`,sub:`${rl} · issued more than 72 hours ago — cancel it and issue a new one if needed`,roll:rl,stu:f,msg:''});
+    else if(l.is_permanent&&l.status==='out'&&l.out_at&&hrs(l.out_at)<24)items.push({sev:1,icon:'📤',title:`${nm}: permanent exit recorded`,sub:`${rl} · OUT ${fmtTime(l.out_at)}${l.out_by_name?' by '+l.out_by_name:''}. Data kept; no more in/out allowed.`,roll:rl,stu:f,msg:''});});
+  return items.sort((a,b)=>b.sev-a.sev);
+}
+function bellHTML(){
+  let n=0;try{n=alertItems().filter(a=>a.sev>=2).length;}catch(e){}
+  if(!state.user||isAttendanceOnly())return '';
+  return `<button class="account-icon-btn" style="position:relative" title="Alerts" aria-label="Alerts" onclick="openAlerts()">🔔${n?`<span style="position:absolute;top:-4px;right:-4px;background:var(--red);color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:1px 5px;line-height:1.3;">${n>99?'99+':n}</span>`:''}</button>`;
+}
+function openAlerts(){state.modal={type:'alerts'};update();}
+function alertsModalHTML(){
+  const items=alertItems();
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal">
+    <h3>🔔 Alerts</h3>
+    ${items.length?`<div class="dues-list">${items.map(a=>{const ph=guardianPhone(a.stu||{});const wa=ph&&a.msg?waLink(ph,a.msg):'';
+      return `<div class="dues-row"><div class="dues-main" onclick="openStudentProfile('${escAttr(a.roll)}')"><b>${a.icon} ${esc(a.title)}</b><small class="muted">${esc(a.sub)}</small></div>
+        <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${ph.length===10?'91'+ph:ph}">📞 Call</a>`:''}${wa?`<a class="dues-btn dues-wa" target="_blank" rel="noopener" href="${wa}">💬 WhatsApp</a>`:''}</div></div>`;}).join('')}</div>`:'<p class="muted">All clear — nothing needs attention. ✅</p>'}
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
+}
 function overdueLeaves(){ const ids=visibleStudentIds(); return (state.leaves||[]).filter(l=>overdueDays(l)>0&&ids.has(l.student_id)); }
 function leaveTimesHTML(l){
   const parts = [];
@@ -6325,6 +6407,7 @@ function renderModal(){
     case 'leaveDay': return leaveDayModalHTML(state.modal);
     case 'missingPaymentCheck': return missingPaymentCheckModalHTML(state.modal);
     case 'logoUpload': return logoUploadModalHTML(state.modal);
+    case 'alerts': return alertsModalHTML();
     case 'changepw': return changePasswordModalHTML();
     case 'confirm': return `<div class="modal-overlay"><div class="modal modal-sm"><p>${esc(state.modal.message)}</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-danger" onclick="runConfirmedAction()">Confirm</button></div></div></div>`;
     default: return '';
