@@ -946,10 +946,29 @@ function sortStudentsList(list){
   else if (state.sortBy==='newest') arr.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
   return arr;
 }
+const SEARCH_FIELDS=[['all','Everything'],['basic','Name / Roll / Room'],['mobile','Mobile number'],['parent','Father / Mother'],['address','Address / City'],['batch','Batch']];
+function studentMatchesQuery(s,q,field){
+  const lc=v=>String(v==null?'':v).toLowerCase();
+  const basic=[s.roll_no,s.name,s.room].map(lc);
+  const parent=[s.father_name,s.mother_name].map(lc);
+  const address=[s.addr_village_town,s.addr_po,s.addr_ps,s.addr_district,s.addr_state,s.addr_pin].map(lc);
+  const hit=arr=>arr.some(v=>v.includes(q));
+  const digits=q.replace(/\D/g,'');
+  const mobile=()=>{ if(digits.length<3)return false; return parseContacts(s.contacts).some(c=>String(c.phone||'').replace(/\D/g,'').includes(digits)); };
+  const batch=()=>hit([lc(batchName(s.batch_id)),...memberBatchIds(s).map(id=>lc(batchName(id)))]);
+  switch(field){
+    case 'basic': return hit(basic);
+    case 'mobile': return mobile();
+    case 'parent': return hit(parent);
+    case 'address': return hit(address);
+    case 'batch': return batch();
+    default: return hit(basic)||hit(parent)||hit(address)||mobile()||batch();
+  }
+}
 function filteredStudents(){
   const q = (state.search||'').trim().toLowerCase();
   let list = visibleStudents();
-  if (q) list = list.filter(s => (s.roll_no||'').toLowerCase().includes(q) || (s.name||'').toLowerCase().includes(q) || (s.room||'').toLowerCase().includes(q));
+  if (q) list = list.filter(s => studentMatchesQuery(s,q,state.searchField||'all'));
   if (state.duesFilter==='due') list = list.filter(s=>(s.fee_total||0)>(s.fee_paid||0));
   else if (state.duesFilter==='paid') list = list.filter(s=>(s.fee_total||0)<=(s.fee_paid||0));
   if(false && state.studentAssignmentId && state.studentAssignmentReceipt!=='any'){
@@ -2383,7 +2402,8 @@ function renderStudentsTab(){
   const canAdd = canDo('add_student');
   const rooms=[...new Set(visibleStudents().map(x=>String(x.room||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
   return `<div class="toolbar">
-    <input id="search-input" class="search-input" placeholder="Search by roll no, name, or room…" value="${esc(state.search)}" oninput="onSearchInput(this.value)" />
+    <input id="search-input" class="search-input" placeholder="${state.searchField==='mobile'?'Search mobile number…':state.searchField==='parent'?'Search father / mother name…':state.searchField==='address'?'Search village, city, district, PIN…':state.searchField==='batch'?'Search batch…':'Search name, roll, mobile, father, city…'}" value="${esc(state.search)}" oninput="onSearchInput(this.value)" />
+    <select class="select-sm" aria-label="Search in" onchange="state.searchField=this.value;resetStudentsPagination();update()">${SEARCH_FIELDS.map(f=>`<option value="${f[0]}" ${(state.searchField||'all')===f[0]?'selected':''}>Search in: ${f[1]}</option>`).join('')}</select>
     <div class="toolbar-actions">
       <select class="select-sm" onchange="setSortBy(this.value)">
         <option value="name" ${state.sortBy==='name'?'selected':''}>Sort: Name</option>
@@ -2429,7 +2449,7 @@ function renderStudentsTab(){
       <button class="btn btn-secondary" onclick="printAllIDCards()">Print IDs (${list.length} shown)</button>
     </div>
   </div>` : ''}
-  ${!list.length ? `<div class="card"><p class="empty-hint">${state.studentsView==='recycle'?'Recycle bin is empty.':'No students found.'}</p></div>` : renderPaginatedStudentList(list)}
+  ${!list.length ? `<div class="card"><p class="empty-hint">${state.studentsView==='recycle'?(state.search?'No match in the recycle bin.':'Recycle bin is empty.'):'No students found.'}</p>${state.studentsView==='active'&&state.search&&(isAdmin||canDo('view_recycle_bin')||isViewer())?`<div style="text-align:center;margin-top:8px"><button class="btn btn-secondary" onclick="searchInBin()">Search "${esc(state.search)}" in the recycle bin</button></div>`:''}</div>` : renderPaginatedStudentList(list)}
   `;
 }
 function renderPaginatedStudentList(list){
@@ -2442,6 +2462,7 @@ function renderPaginatedStudentList(list){
 function loadMoreStudents(){ state.studentsPage = (state.studentsPage||1) + 1; update(); }
 function resetStudentsPagination(){ state.studentsPage = 1; }
 function onSearchInput(val){ state.search=val; resetStudentsPagination(); update(); }
+function searchInBin(){ state.studentsView='recycle'; resetStudentsPagination(); loadStudents().then(update); }
 function setStudentsView(v){ state.studentsView=v; if(v==='active'&&state.statusFilter==='permanent')state.statusFilter='all'; state.search=''; resetStudentsPagination(); loadStudents().then(update); }
 function setStudentGroupView(v){ state.studentGroupView=v; resetStudentsPagination(); update(); }
 function groupStudentsByRoom(arr){
