@@ -1438,6 +1438,8 @@ async function loadAllForRole(){
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
   if (state.user.role!=='gatekeeper') await Promise.all([loadVerifyCounts(),loadReceivers()]);
+  Promise.allSettled([loadAlertResolutions(),loadGateAlerts()]).then(()=>refreshBellBadge());
+  startBellPoll();
   startAutoSync();
 }
 
@@ -4375,33 +4377,97 @@ function trialExit(roll){
   setTimeout(()=>{const k=document.getElementById('leave-kind');if(k){k.value='permanent';onLeaveKindChange();}const r=document.getElementById('leave-reason');if(r&&!r.value)r.value='Trial period ended';},80);
 }
 function waLink(phone,msg){const ph=String(phone||'').replace(/\D/g,'');if(!ph)return '';const n=ph.length===10?'91'+ph:ph;return `https://wa.me/${n}?text=${encodeURIComponent(msg)}`;}
-function alertItems(){
+let bellPollTimer=null;
+function startBellPoll(){   // refreshes alert data every 3 min and only touches the bell badge (no update(): safe during live camera)
+  if(bellPollTimer) return;
+  bellPollTimer=setInterval(async()=>{
+    if(!state.user||state.view!=='app'||document.hidden) return;
+    await Promise.allSettled([loadAlertResolutions(),loadGateAlerts()]); refreshBellBadge();
+  },180000);
+}
+async function loadAlertResolutions(){
+  try{ const rows=await sbRpc('list_alert_resolutions',{}); const m={}; (rows||[]).forEach(r=>m[r.alert_key]=r); state._resolved=m; state._resolveOn=true; }
+  catch(e){ state._resolved={}; state._resolveOn=false; }   // migration-v40 not applied yet → no Resolve buttons
+}
+async function loadGateAlerts(){
+  if(!state.user||state.user.role!=='gatekeeper') return;
+  try{ state._gateAlerts=await sbRpc('gate_overdue_alerts',{}); }catch(e){ state._gateAlerts=[]; }
+}
+const REOPEN_OVERDUE_HOURS=12;   // a resolved "overdue" alert comes back if the student is STILL not in after this long
+function alertRes(a){
+  const r=(state._resolved||{})[a.key]; if(!r) return null;
+  if(a.key.startsWith('overdue:') && (Date.now()-new Date(r.resolved_at).getTime())>REOPEN_OVERDUE_HOURS*3600e3) return {again:true,r};
+  return {r};
+}
+function alertItemsRaw(){
   if(!state.user||isAttendanceOnly())return [];
-  const items=[], ids=visibleStudentIds(), byId=id=>state.students.find(x=>x.id===id)||{};
+  const items=[];
+  if(state.user.role==='gatekeeper'){
+    (state._gateAlerts||[]).forEach(g=>items.push({key:'overdue:'+g.leave_id,sev:3,icon:'⏰',title:`${g.name} is ${lateText(g.late_minutes)} late`,sub:`${g.roll_no} · Room ${g.room||'—'} · out ${fmtDuration(g.out_at)}`,roll:g.roll_no,phone:g.guardian_phone||'',msg:`Dear Guardian, ${g.name} (${g.roll_no}) has not returned to the hostel in time. Please contact the hostel office.`}));
+    return items;
+  }
+  const ids=visibleStudentIds(), byId=id=>state.students.find(x=>x.id===id)||{};
   const now=Date.now(), hrs=t=>(now-new Date(t).getTime())/3600000;
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
-    items.push({sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:`Dear Guardian, ${nm} (${rl}) has not returned to the hostel in time. Please contact the hostel office.`});});
+    items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:`Dear Guardian, ${nm} (${rl}) has not returned to the hostel in time. Please contact the hostel office.`});});
   visibleStudents().filter(s=>!s.archived).forEach(s=>{const t=trialInfo(s);if(!t||t.days>2)return;
-    items.push({sev:t.days<0?3:2,icon:'🧪',title:`${s.name}: ${trialText(t)}`,sub:`${s.roll_no} · trial end ${t.until} — convert, extend or exit`,roll:s.roll_no,stu:s,msg:`Dear Guardian, the trial stay of ${s.name} (${s.roll_no}) at the hostel ends on ${t.until}. Please contact the hostel office.`});});
+    items.push({key:`trial:${s.id}:${t.until}:${t.days<0?1:0}`,sev:t.days<0?3:2,icon:'🧪',title:`${s.name}: ${trialText(t)}`,sub:`${s.roll_no} · trial end ${t.until} — convert, extend or exit`,roll:s.roll_no,stu:s,msg:`Dear Guardian, the trial stay of ${s.name} (${s.roll_no}) at the hostel ends on ${t.until}. Please contact the hostel office.`});});
   (state.leaves||[]).forEach(l=>{if(!ids.has(l.student_id))return;const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
-    if(l.status==='approved'&&l.is_permanent&&hrs(l.created_at)>6)items.push({sev:2,icon:'🚪',title:`${nm}: permanent-exit token not used yet`,sub:`${rl} · issued ${fmtDuration(l.created_at)} ago — student has not been scanned OUT`,roll:rl,stu:f,msg:''});
-    else if(l.status==='approved'&&!l.is_permanent&&hrs(l.created_at)>72)items.push({sev:2,icon:'⌛',title:`${nm}: pass expired unused`,sub:`${rl} · issued more than 72 hours ago — cancel it and issue a new one if needed`,roll:rl,stu:f,msg:''});
-    else if(l.is_permanent&&l.status==='out'&&l.out_at&&hrs(l.out_at)<24)items.push({sev:1,icon:'📤',title:`${nm}: permanent exit recorded`,sub:`${rl} · OUT ${fmtTime(l.out_at)}${l.out_by_name?' by '+l.out_by_name:''}. Data kept; no more in/out allowed.`,roll:rl,stu:f,msg:''});});
-  return items.sort((a,b)=>b.sev-a.sev);
+    if(l.status==='approved'&&l.is_permanent&&hrs(l.created_at)>6)items.push({key:'permtoken:'+l.id,sev:2,icon:'🚪',title:`${nm}: permanent-exit token not used yet`,sub:`${rl} · issued ${fmtDuration(l.created_at)} ago — student has not been scanned OUT`,roll:rl,stu:f,msg:''});
+    else if(l.status==='approved'&&!l.is_permanent&&hrs(l.created_at)>72)items.push({key:'stale:'+l.id,sev:2,icon:'⌛',title:`${nm}: pass expired unused`,sub:`${rl} · issued more than 72 hours ago — cancel it and issue a new one if needed`,roll:rl,stu:f,msg:''});
+    else if(l.is_permanent&&l.status==='out'&&l.out_at&&hrs(l.out_at)<24)items.push({key:'exit:'+l.id,sev:1,icon:'📤',title:`${nm}: permanent exit recorded`,sub:`${rl} · OUT ${fmtTime(l.out_at)}${l.out_by_name?' by '+l.out_by_name:''}. Data kept; no more in/out allowed.`,roll:rl,stu:f,msg:''});});
+  return items;
+}
+function alertItems(){   // open alerts only
+  return alertItemsRaw().map(a=>{const x=alertRes(a); if(x&&x.again){a.again=true;a.title='↻ '+a.title;a.sub=`Resolved earlier${x.r.note?' ("'+x.r.note+'")':''} but still not back · `+a.sub;} return x&&!x.again?null:a;}).filter(Boolean).sort((a,b)=>b.sev-a.sev);
+}
+function resolvedAlertItems(){   // recently resolved (still relevant) alerts, for the audit list
+  return alertItemsRaw().map(a=>{const x=alertRes(a);return x&&!x.again?Object.assign({},a,{res:x.r}):null;}).filter(Boolean);
 }
 function bellHTML(){
-  let n=0;try{n=alertItems().filter(a=>a.sev>=2).length;}catch(e){}
   if(!state.user||isAttendanceOnly())return '';
-  return `<button class="account-icon-btn" style="position:relative" title="Alerts" aria-label="Alerts" onclick="openAlerts()">🔔${n?`<span style="position:absolute;top:-4px;right:-4px;background:var(--red);color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:1px 5px;line-height:1.3;">${n>99?'99+':n}</span>`:''}</button>`;
+  let n=0;try{n=alertItems().filter(a=>a.sev>=2).length;}catch(e){}
+  return `<button class="account-icon-btn" style="position:relative" title="Alerts" aria-label="Alerts" onclick="openAlerts()">🔔<span class="bell-badge" style="position:absolute;top:-4px;right:-4px;background:var(--red);color:#fff;border-radius:10px;font-size:10px;font-weight:800;padding:1px 5px;line-height:1.3;${n?'':'display:none;'}">${n>99?'99+':n}</span></button>`;
 }
-function openAlerts(){state.modal={type:'alerts'};update();}
+function refreshBellBadge(){   // direct DOM write: never calls update() (safe while the gate camera is running)
+  let n=0;try{n=alertItems().filter(a=>a.sev>=2).length;}catch(e){}
+  document.querySelectorAll('.bell-badge').forEach(b=>{b.textContent=n>99?'99+':n;b.style.display=n?'':'none';});
+}
+async function openAlerts(){
+  state.modal={type:'alerts'};state.alertResolving=null;state.alertShowResolved=false;update();
+  await Promise.allSettled([loadAlertResolutions(),loadGateAlerts()]);
+  if(state.modal&&state.modal.type==='alerts'&&!state.alertResolving) update();
+  refreshBellBadge();
+}
+function startResolve(key){ state.alertResolving=key; update(); setTimeout(()=>document.getElementById('alert-note')?.focus(),50); }
+function cancelResolve(){ state.alertResolving=null; update(); }
+function pickResolveNote(t){ const i=document.getElementById('alert-note'); if(i){ i.value=t; i.focus(); } }
+async function saveResolve(key){
+  const note=(document.getElementById('alert-note')?.value||'').trim();
+  try{ await sbRpc('resolve_alert',{p_key:key,p_note:note}); state._resolved=state._resolved||{}; state._resolved[key]={alert_key:key,resolved_at:new Date().toISOString(),resolved_by_name:state.user.name,note}; state.alertResolving=null; toast('Resolved.','success'); update(); }
+  catch(e){ toast(e.message+' (run migration-v40.sql if you have not yet)','error'); }
+}
+async function reopenAlertKey(key){
+  try{ await sbRpc('reopen_alert',{p_key:key}); if(state._resolved) delete state._resolved[key]; toast('Alert reopened.','success'); update(); }
+  catch(e){ toast(e.message,'error'); }
+}
 function alertsModalHTML(){
-  const items=alertItems();
+  const items=alertItems(), resolved=state._resolveOn?resolvedAlertItems():[], gate=state.user.role==='gatekeeper';
+  const row=a=>{
+    const ph=a.phone||guardianPhone(a.stu||{}), num=ph.length===10?'91'+ph:ph, wa=ph&&a.msg?waLink(ph,a.msg):'';
+    const open=!gate&&a.roll?`onclick="openStudentProfile('${escAttr(a.roll)}')"`:'';
+    const resolving=state.alertResolving===a.key;
+    return `<div class="dues-row" style="flex-wrap:wrap;"><div class="dues-main" ${open}><b>${a.icon} ${esc(a.title)}</b><small class="muted">${esc(a.sub)}</small></div>
+      <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a>`:''}${wa?`<a class="dues-btn dues-wa" target="_blank" rel="noopener" href="${wa}">💬 WhatsApp</a>`:''}${state._resolveOn&&!resolving?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="startResolve('${escAttr(a.key)}')">✓ Resolve</button>`:''}</div>
+      ${resolving?`<div style="flex-basis:100%;margin-top:8px;"><input id="alert-note" class="search-input" style="width:100%" maxlength="300" placeholder="Note (optional) — what was done?" onkeydown="if(event.key==='Enter')saveResolve('${escAttr(a.key)}')" />
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;">${['Guardian informed','Student returned','Extended leave','Handled','Not an issue'].map(t=>`<button class="link-btn" onclick="pickResolveNote('${t}')">${t}</button>`).join('')}</div>
+        <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="saveResolve('${escAttr(a.key)}')">Save & resolve</button><button class="btn btn-ghost btn-sm" onclick="cancelResolve()">Cancel</button></div></div>`:''}
+    </div>`;};
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal">
-    <h3>🔔 Alerts</h3>
-    ${items.length?`<div class="dues-list">${items.map(a=>{const ph=guardianPhone(a.stu||{});const wa=ph&&a.msg?waLink(ph,a.msg):'';
-      return `<div class="dues-row"><div class="dues-main" onclick="openStudentProfile('${escAttr(a.roll)}')"><b>${a.icon} ${esc(a.title)}</b><small class="muted">${esc(a.sub)}</small></div>
-        <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${ph.length===10?'91'+ph:ph}">📞 Call</a>`:''}${wa?`<a class="dues-btn dues-wa" target="_blank" rel="noopener" href="${wa}">💬 WhatsApp</a>`:''}</div></div>`;}).join('')}</div>`:'<p class="muted">All clear — nothing needs attention. ✅</p>'}
+    <h3>🔔 Alerts${items.length?` (${items.length})`:''}</h3>
+    ${items.length?`<div class="dues-list">${items.map(row).join('')}</div>`:'<p class="muted">All clear — nothing needs attention. ✅</p>'}
+    ${resolved.length?`<div style="margin-top:12px;"><button class="link-btn" onclick="state.alertShowResolved=!state.alertShowResolved;update()">${state.alertShowResolved?'Hide':'Show'} resolved (${resolved.length})</button>
+      ${state.alertShowResolved?`<div class="dues-list" style="margin-top:6px;opacity:.85;">${resolved.map(a=>`<div class="dues-row"><div class="dues-main"><b>✓ ${esc(a.title)}</b><small class="muted">Resolved by ${esc(a.res.resolved_by_name||'')} · ${esc(fmtTime(a.res.resolved_at))}${a.res.note?' — “'+esc(a.res.note)+'”':''}</small></div>${state.user.role==='admin'?`<div class="dues-actions"><button class="dues-btn" onclick="reopenAlertKey('${escAttr(a.key)}')">↩ Reopen</button></div>`:''}</div>`).join('')}</div>`:''}</div>`:''}
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
 }
 function overdueLeaves(){ const ids=visibleStudentIds(); return (state.leaves||[]).filter(l=>overdueDays(l)>0&&ids.has(l.student_id)); }
