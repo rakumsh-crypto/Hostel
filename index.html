@@ -1442,7 +1442,7 @@ async function loadAllForRole(){
 }
 
 async function refreshFinancialSummaries(){
-  await Promise.allSettled([loadCurrentMonthCollections(),loadTotalDiscounts(),loadMonthlyPaymentStatus(),loadVerifyCounts()]);
+  await Promise.allSettled([loadCurrentMonthCollections(),loadTotalDiscounts(),loadMonthlyPaymentStatus(),loadVerifyCounts(),loadMonthPay()]);
 }
 async function loadCurrentMonthCollections(){
  try{
@@ -1984,7 +1984,7 @@ function guardianPhone(st){
 }
 function duesRows(){
   const q=(state.search||'').trim().toLowerCase(), min=Number(state.duesMin)||0;
-  const rows=visibleStudents().filter(s=>!s.archived).map(s=>({s,due:(Number(s.fee_total)||0)-(Number(s.fee_paid)||0)}))
+  const rows=visibleStudents().filter(s=>!s.archived).map(s=>{ const lg=monthLedger(s); return {s,due:lg?lg.dueAmount:(Number(s.fee_total)||0)-(Number(s.fee_paid)||0),months:lg?dueMonthsText(s):''}; })
     .filter(x=>x.due>0&&x.due>=min)
     .filter(x=>!q||(x.s.name||'').toLowerCase().includes(q)||(x.s.roll_no||'').toLowerCase().includes(q)||(x.s.room||'').toLowerCase().includes(q));
   rows.sort((a,b)=>state.duesSort==='name'?(a.s.name||'').localeCompare(b.s.name||''):b.due-a.due);
@@ -2005,10 +2005,10 @@ function renderDuesTab(){
       <select class="select-sm" onchange="state.duesSort=this.value;update()"><option value="amount" ${state.duesSort==='amount'?'selected':''}>Highest due first</option><option value="name" ${state.duesSort==='name'?'selected':''}>Name A–Z</option></select>
       <button class="btn btn-secondary btn-sm" onclick="exportDues()">Download list</button>
     </div>
-    ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
-      const msg=encodeURIComponent(`Dear Guardian, the hostel fee of ${s.name} (${s.roll_no}) has ${fmtMoney(due)} pending. Kindly pay at the earliest. Thank you.`);
+    ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due,months})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
+      const msg=encodeURIComponent(`Dear Guardian, the hostel fee of ${s.name} (${s.roll_no}) has ${fmtMoney(due)} pending${months?' ('+months+')':''}. Kindly pay at the earliest. Thank you.`);
       return `<div class="dues-row">
-        <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}</small></div>
+        <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}${months?' · due: '+esc(months):''}</small></div>
         <div class="dues-amt">${fmtMoney(due)}</div>
         <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a><a class="dues-btn dues-wa" target="_blank" rel="noopener" href="https://wa.me/${num}?text=${msg}">💬 WhatsApp</a>`:'<span class="muted" style="font-size:12px;">No guardian number</span>'}</div>
       </div>`;}).join('')}</div>
@@ -3298,7 +3298,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         <div><span class="muted">Paid</span><div class="text-paid">${fmtMoney(s.fee_paid)}</div></div>
         <div><span class="muted">Balance</span><div>${due>0?`<span class="text-due">${fmtMoney(due)} due</span>${canRecordPayment?` <button class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="confirmMarkFullPaid('${escAttr(s.roll_no)}','${escAttr(s.name)}',${due})">Mark full paid</button>`:''}`:`<span class="fee-cleared-badge">⭐ Fee Cleared</span>`}${s.fee_paid>s.fee_total?`<br><span class="credit-badge">Credit: ${fmtMoney(s.fee_paid-s.fee_total)}</span>`:''}</div></div>
       </div>
-      ${monthlyStatusHTML(s)}
+      ${monthLedgerHTML(s)}${monthlyStatusHTML(s)}
       ${conversionSuggestionHTML(s, batch, isAdmin)}
       ${canRecordPayment ? recordPaymentFormHTML(s.roll_no) : ''}
       ${curPays.length ? `<table class="table"><tbody>${curPays.map(payRowHTML).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>'}
@@ -3336,8 +3336,9 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
 function recordPaymentFormHTML(rollNo){
   return `<div class="pay-form">
     <h4>Record a payment</h4>
+    ${payMonthPickerHTML(rollNo)}
     <div class="form-grid two-col">
-      <label>Amount (₹)<input id="pay-amount" type="number" min="1" /></label>
+      <label>Amount (₹)<input id="pay-amount" type="number" min="1" oninput="this.dataset.manual=1" /></label>
       <label>Method<select id="pay-method" onchange="onPayMethodChange()"><option value="cash">Cash</option><option value="online">Online</option></select></label>
     </div>
     <div id="online-fields" style="display:none;" class="form-grid two-col">
@@ -4975,12 +4976,13 @@ function bookAllVerified(s){ const c=(state.verifyCounts||{})[s.id]; return !!(s
 // "Fully paid": one-time students = whole fee paid; MONTHLY students = this month's fee fully paid.
 function monthBadge(studentId){
   const st=state.students.find(x=>x.id===studentId); if(!st||st.fee_mode!=='monthly') return '';
+  const lg=monthLedger(st); if(lg) return lg.caughtUp?' · <span class="text-paid">fees up to date ✓</span>':` · <span class="text-due">due: ${esc(dueMonthsText(st))}</span>`;
   const ms=monthlyStatusFor(studentId); if(!ms) return '';
   return (Number(ms.paid_this_month)||0)>=(Number(st.fee_total)||0)?' · <span class="text-paid">month paid ✓</span>':' · <span class="text-due">month NOT paid</span>';
 }
 function bookFullPaid(s){
   const t=Number(s.fee_total)||0; if(t<=0) return false;
-  if(s.fee_mode==='monthly'){ const ms=monthlyStatusFor(s.id); return !!ms && (Number(ms.paid_this_month)||0)>=t; }
+  if(s.fee_mode==='monthly'){ const lg=monthLedger(s); if(lg) return lg.caughtUp; const ms=monthlyStatusFor(s.id); return !!ms && (Number(ms.paid_this_month)||0)>=t; }
   return bookPaid(s)>=t;
 }
 function bookMeetsRule(s,min,needVerified,needFull){ return bookPaid(s)>=Number(min||0) && (!needVerified || bookAllVerified(s)) && (!needFull || bookFullPaid(s)); }
@@ -5744,7 +5746,88 @@ async function loadMonthlyPaymentStatus(){
 function monthlyStatusFor(studentId){
   return (state._monthlyStatus||[]).find(m=>m.student_id===studentId);
 }
+/* ============ MONTH LEDGER (monthly students): months come from the batch start/end dates ============ */
+const MONTH_GRACE_DAYS=10;   // a month counts as OVERDUE this many days after it starts
+function batchMonths(b){
+  if(!b||!b.starts_on) return [];
+  const st=new Date(b.starts_on+'T00:00:00'); let en=b.ends_on?new Date(b.ends_on+'T00:00:00'):new Date(st.getFullYear(),st.getMonth()+5,1);
+  const out=[]; let y=st.getFullYear(), m=st.getMonth();
+  while((y<en.getFullYear()||(y===en.getFullYear()&&m<=en.getMonth()))&&out.length<24){
+    const d=new Date(y,m,1);
+    out.push({key:`${y}-${String(m+1).padStart(2,'0')}`,start:d,label:d.toLocaleDateString('en-GB',{month:'short'})+' '+String(y).slice(2)});
+    m++; if(m>11){m=0;y++;}
+  }
+  return out;
+}
+async function loadMonthPay(){
+  try{
+    const rows=[];
+    for(let off=0;off<50000;off+=1000){
+      const page=await sbRequest(`/rpc/month_ledger_payments?order=created_at,id&limit=1000&offset=${off}`,{method:'POST',body:{}});
+      if(!Array.isArray(page)) throw new Error('bad response');
+      rows.push(...page); if(page.length<1000) break;
+    }
+    const m={}; rows.forEach(r=>{ (m[r.student_id]=m[r.student_id]||[]).push(r); });
+    state._monthPay=m;
+  }catch(e){ state._monthPay=null; }   // migration-v39 not applied (or no permission) → the old monthly view stays
+}
+function monthLedger(s){
+  if(!s||s.fee_mode!=='monthly'||!state._monthPay) return null;
+  const fee=Number(s.fee_total)||0; if(fee<=0) return null;
+  const batch=(state.batches||[]).find(b=>b.id===s.batch_id); const months=batchMonths(batch); if(!months.length) return null;
+  const explicit={}; let pool=0;
+  (state._monthPay[s.id]||[]).forEach(p=>{
+    if(p.month_alloc&&typeof p.month_alloc==='object') Object.entries(p.month_alloc).forEach(([k,v])=>explicit[k]=(explicit[k]||0)+Number(v));
+    else pool+=Number(p.amount)||0;
+  });
+  const now=new Date(), rows=months.map(m=>({key:m.key,label:m.label,start:m.start,paid:explicit[m.key]||0,fee}));
+  rows.forEach(r=>{ if(pool>0&&r.paid<fee){ const t=Math.min(pool,fee-r.paid); r.paid+=t; pool-=t; } });   // old/untagged payments fill the oldest gaps first
+  rows.forEach(r=>{
+    const started=r.start<=now, overdueAt=new Date(r.start.getFullYear(),r.start.getMonth(),1+MONTH_GRACE_DAYS);
+    r.status=r.paid>=fee?'paid':r.paid>0?(started?'partial':'upcoming'):(started?'due':'upcoming');
+    r.overdue=r.status!=='paid'&&r.status!=='upcoming'&&now>overdueAt;
+    r.remaining=Math.max(0,fee-r.paid);
+  });
+  const dueRows=rows.filter(r=>r.status==='due'||r.status==='partial');
+  return {rows,fee,credit:pool,dueRows,dueAmount:dueRows.reduce((a,r)=>a+r.remaining,0),overdueRows:rows.filter(r=>r.overdue),caughtUp:dueRows.length===0};
+}
+function dueMonthsText(s){ const l=monthLedger(s); return l&&l.dueRows.length?l.dueRows.map(r=>r.label.split(' ')[0]).join(', '):''; }
+function monthLedgerHTML(s){
+  const l=monthLedger(s); if(!l) return '';
+  const col={paid:['#ecfdf5','#047857','✓'],partial:['#fffbeb','#b45309','◐'],due:['#fef2f2','#b91c1c','!'],upcoming:['#f3f4f6','#6b7280','·']};
+  const paidN=l.rows.filter(r=>r.status==='paid').length;
+  return `<div class="card" style="margin:10px 0;"><b>📅 Monthly fee — ${paidN} of ${l.rows.length} months paid</b>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">${fmtMoney(l.fee)} per month · ${l.caughtUp?'<span class="text-paid">paid up to date ✓</span>':`<span class="text-due">${fmtMoney(l.dueAmount)} due (${esc(dueMonthsText(s))})</span>`}${l.credit>0?` · ${fmtMoney(l.credit)} advance credit`:''}</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:6px;">
+      ${l.rows.map(r=>{const c=col[r.status];return `<div style="background:${c[0]};color:${c[1]};border-radius:10px;padding:7px 6px;text-align:center;${r.overdue?'outline:2px solid #ef4444;':''}"><div style="font-weight:800;font-size:12.5px;">${c[2]} ${esc(r.label)}</div><div style="font-size:11.5px;">${r.status==='paid'?fmtMoney(r.paid):r.paid>0?fmtMoney(r.paid)+' / '+fmtMoney(r.fee):r.status==='upcoming'?'upcoming':'due '+fmtMoney(r.fee)}</div></div>`;}).join('')}
+    </div></div>`;
+}
+function payMonthPickerHTML(rollNo){
+  const s=state.students.find(x=>x.roll_no===rollNo), l=monthLedger(s); if(!l) return '';
+  const first=(l.dueRows[0]||l.rows.find(r=>r.status==='upcoming')||{}).key;
+  return `<div class="form-grid"><div><b>This payment is for which month(s)?</b>
+    <div class="muted" style="font-size:12px;margin:2px 0 6px;">Tick the month(s) it covers. The amount fills in automatically; you can change it.</div>
+    <div id="pay-months" style="display:flex;flex-wrap:wrap;gap:6px;">${l.rows.map(r=>`<label style="display:flex;gap:5px;align-items:center;border:1px solid var(--border);border-radius:9px;padding:6px 9px;font-size:13px;${r.status==='paid'?'opacity:.55;':''}"><input type="checkbox" style="width:auto;" data-mk="${r.key}" ${r.key===first?'checked':''} onchange="onPayMonthsChange('${escAttr(rollNo)}')" /> ${esc(r.label)} <span class="muted">${r.status==='paid'?'✓ paid':r.paid>0?'· '+fmtMoney(r.remaining)+' left':''}</span></label>`).join('')}</div></div></div>`;
+}
+function onPayMonthsChange(rollNo,force){
+  const s=state.students.find(x=>x.roll_no===rollNo), l=monthLedger(s); if(!l) return;
+  const ticked=[...document.querySelectorAll('#pay-months input:checked')].map(i=>i.dataset.mk);
+  const need=l.rows.filter(r=>ticked.includes(r.key)).reduce((a,r)=>a+(r.remaining||0),0);
+  const amt=document.getElementById('pay-amount'); if(amt&&(force||!amt.dataset.manual)&&need>0) amt.value=need;
+}
+function collectMonthAlloc(rollNo,amount){
+  if(!document.getElementById('pay-months')) return {ok:true,alloc:null};
+  const s=state.students.find(x=>x.roll_no===rollNo), l=monthLedger(s); if(!l) return {ok:true,alloc:null};
+  const ticked=l.rows.filter(r=>document.querySelector(`#pay-months input[data-mk="${r.key}"]`)?.checked);
+  if(!ticked.length) return {ok:false,msg:'Tick the month(s) this payment is for.'};
+  let left=amount; const alloc={};
+  ticked.forEach((r,i)=>{ const give=i===ticked.length-1?left:Math.min(left,r.remaining>0?r.remaining:left); if(give>0){alloc[r.key]=Math.round(give*100)/100; left-=give;} });
+  const tot=Object.values(alloc).reduce((a,v)=>a+v,0);
+  if(Math.abs(tot-amount)>0.01) return {ok:false,msg:'Could not split the amount across the months.'};
+  return {ok:true,alloc};
+}
 function monthlyStatusHTML(s){
+  if (monthLedger(s)) return '';
   if (s.fee_mode!=='monthly') return '';
   const ms = monthlyStatusFor(s.id);
   if (!ms) return '';
@@ -6388,6 +6471,8 @@ async function recordPayment(rollNo){
     confirmAction(`A payment of ${fmtMoney(amount)} was already recorded for this student on ${fmtTime(dup.created_at)}${dup.recorded_by_name?' by '+dup.recorded_by_name:''}. This looks like it might be the same transaction — record it again anyway?`, ()=> actuallyRecordPayment(rollNo, amount, method, uid, bank, note, recvId));
     return;
   }
+  const ma=collectMonthAlloc(rollNo,amount); if(!ma.ok){ toast(ma.msg,'error'); return; }
+  state._pendingAlloc=ma.alloc;
   await actuallyRecordPayment(rollNo, amount, method, uid, bank, note, recvId);
 }
 async function actuallyRecordPayment(rollNo, amount, method, uid, bank, note, recvId){
@@ -6397,6 +6482,8 @@ async function actuallyRecordPayment(rollNo, amount, method, uid, bank, note, re
     await sbRpc('record_payment', { p_roll_no: rollNo, p_amount: amount, p_note: note, p_method: method, p_uid: uid, p_bank: bank });
     let tagWarn='';
     try{ await tagReceiver(rollNo, method, recvId); }catch(e){ tagWarn='Payment saved, but the collector/bank was not recorded: '+e.message; }
+    const alloc=state._pendingAlloc; state._pendingAlloc=null;
+    if(alloc){ try{ await sbRpc('tag_recent_payment_months',{p_roll_no:rollNo,p_alloc:alloc}); }catch(e){ tagWarn=(tagWarn?tagWarn+' ':'')+'Payment saved, but the months were not recorded ('+e.message+'). The admin can fix them on the payment.'; } await loadMonthPay(); }
     closeModal();
     state._myPayments=null; state._allPayments=null;
     await Promise.all([refreshOneStudent(rollNo),loadActivity(),refreshFinancialSummaries()]);
