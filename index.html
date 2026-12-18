@@ -148,11 +148,36 @@ a{color:var(--primary);}
 .dues-main b{font-size:15px;overflow-wrap:anywhere;}
 .dues-main small{font-size:12.5px;}
 .dues-amt{font-weight:800;font-size:16px;color:var(--red);text-align:right;}
-.dues-actions{grid-column:1 / -1;display:flex;gap:8px;}
+.dues-actions{grid-column:1 / -1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;min-width:0;}
 .dues-btn{flex:1;text-align:center;padding:10px 8px;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none;border:1px solid transparent;}
 .dues-call{background:var(--primary-soft);color:var(--primary-dark);border-color:var(--primary-soft);}
 .dues-wa{background:#25D366;color:#fff;}
+.ic-grp{display:inline-flex;align-items:center;gap:5px;background:var(--surface-2,#f5f6fa);border:1px solid var(--border);border-radius:999px;padding:3px 5px 3px 9px;}
+.ic-grp>small{font-size:14px;opacity:.85;}
+.ic-btn{width:36px;height:36px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:17px;text-decoration:none;border:1px solid transparent;background:var(--primary-soft);color:var(--primary-dark);cursor:pointer;line-height:1;}
+.ic-btn.ic-sms{background:#e0f2fe;}
+.ic-btn:active{transform:scale(.94);}
+.be-modal{max-width:640px;}
+.be-head{display:flex;justify-content:space-between;align-items:center;}
+.be-head h3{margin:0;}
+.be-sec{display:flex;flex-direction:column;margin:18px 0 8px;padding-top:12px;border-top:1px solid var(--border);}
+.be-sec b{font-size:14px;color:var(--primary-dark);}
+.be-sec span{font-size:12.5px;}
+.form-grid.be-3{grid-template-columns:repeat(3,1fr);}
+@media (max-width:560px){.form-grid.be-3{grid-template-columns:1fr 1fr;}}
+.be-total{background:var(--primary-soft);border-radius:12px;padding:12px;margin:10px 0;display:grid;gap:10px;}
+.be-toggle{display:flex;gap:10px;align-items:flex-start;background:var(--input-bg,#f5f6fa);border-radius:12px;padding:12px;margin-bottom:10px;}
+.be-toggle input{width:20px;height:20px;margin-top:2px;flex:none;}
+.be-toggle small{display:block;}
+.bt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;}
+.bt-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;}
+.bt-fees{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;}
+.bt-fees>div{background:var(--input-bg,#f5f6fa);border-radius:10px;padding:8px 10px;}
+.bt-fees small{display:block;color:var(--muted);font-size:11.5px;}
+.bt-fees b{font-size:15px;}
 @media (min-width:760px){.dues-row{grid-template-columns:1fr auto auto;}.dues-actions{grid-column:auto;}.dues-btn{flex:none;padding:8px 14px;}}
+.modal .dues-row{grid-template-columns:1fr !important;}.modal .dues-actions{grid-column:1 / -1 !important;}
+.dues-row>.dues-main{min-width:120px;}
 .fold{border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin:8px 0; background:var(--surface);}
 .fold>summary{cursor:pointer; font-weight:700; font-size:14px; list-style:none;}
 .fold>summary::-webkit-details-marker{display:none;}
@@ -985,7 +1010,7 @@ function advSearchModalHTML(){
     </div>
     <div style="margin:10px 0;display:flex;gap:8px;align-items:center;"><b>${active?res.length+' found':'Type in any box to search'}</b>${active?'<button class="btn btn-ghost btn-sm" onclick="advClear()">Clear</button>':''}</div>
     ${res.length?`<div class="dues-list" style="max-height:46vh;overflow:auto;">${res.slice(0,60).map(s=>{const ph=guardianPhone(s);return `<div class="dues-row"><div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')} · ${esc(batchName(s.batch_id)||'')}${s.father_name?' · F: '+esc(s.father_name):''}${s.addr_district?' · '+esc(s.addr_district):''}</small></div>
-      <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${ph.length===10?'91'+ph:ph}">📞 Call</a>`:''}</div></div>`;}).join('')}</div>${res.length>60?'<p class="muted">Showing the first 60 — add more details to narrow it.</p>':''}`:''}
+      <div class="dues-actions">${contactIconsHTML(s,'')}</div></div>`;}).join('')}</div>${res.length>60?'<p class="muted">Showing the first 60 — add more details to narrow it.</p>':''}`:''}
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
 }
 function filteredStudents(){
@@ -1158,7 +1183,86 @@ function applyPhoto(elementId, student, cacheHolder){
     if (h) h.innerHTML = `<img src="${esc(url)}" alt="${esc(student.name||'')}" />`;
   });
 }
+/* ================= TEMPORARY STUDENTS (photo, name, father, mobile, room, stay-until) ================= */
+async function loadTempGuests(){
+  try{ state.tempGuests=await sbRpc('temp_guest_list',{}); state.tempGuestsOk=true; }
+  catch(e){ state.tempGuests=state.tempGuests||[]; state.tempGuestsOk=false; state.tempGuestsErr=e.message||''; }
+}
+function tgDays(g){ return Math.round((new Date(g.stay_until+'T00:00:00').getTime()-new Date(localDateStr()+'T00:00:00').getTime())/86400000); }
+function tgWhen(g){ const d=tgDays(g); return d<0?`ended ${-d} day${-d===1?'':'s'} ago`:d===0?'ends today':`${d} day${d===1?'':'s'} left`; }
+function openTempGuest(){ state.modal={type:'tempGuest'}; update(); }
+function openTempList(){ state.modal={type:'tempList'}; state.tgTab=state.tgTab||'active'; update(); loadTempGuests().then(()=>{ if(state.modal&&state.modal.type==='tempList') update(); }); }
+function tgCamChosen(cam){
+  const f=cam.files&&cam.files[0]; if(!f) return;
+  try{ const dt=new DataTransfer(); dt.items.add(f); document.getElementById('tg-photo').files=dt.files; document.getElementById('tg-photo-name').textContent='✓ photo taken'; }
+  catch(e){ toast('Camera not supported here — use Choose file.','error'); }
+}
+function tempGuestFormHTML(){
+  return `<div class="modal-overlay"><div class="modal"><h3>＋ Temporary student</h3>
+    <p class="muted" style="font-size:12.5px;margin-top:-4px;">Only the basics are stored — no batch, fees or documents.</p>
+    <div class="form-grid">
+      <label>Photo <span class="muted">(optional)</span>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="file" id="tg-photo" accept="image/*" style="display:none" onchange="document.getElementById('tg-photo-name').textContent=this.files[0]?'✓ '+(this.files[0].name||'photo'):''" />
+          <input type="file" id="tg-cam" accept="image/*" capture="environment" style="display:none" onchange="tgCamChosen(this)" />
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('tg-cam').click()">📷 Take photo</button>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('tg-photo').click()">Choose file</button>
+          <span id="tg-photo-name" class="muted"></span></div></label>
+      <label>Name *<input id="tg-name" maxlength="80" /></label>
+      <label>Father's name<input id="tg-father" maxlength="80" /></label>
+      <label>Mobile<input id="tg-mobile" type="tel" inputmode="numeric" maxlength="15" /></label>
+      <label>Room<input id="tg-room" list="room-options" maxlength="20" /><datalist id="room-options">${roomOptionsHTML(null)}</datalist></label>
+      <label>Staying until *<input id="tg-until" type="date" min="${localDateStr()}" max="${dateStrPlus(120)}" /></label>
+    </div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="tg-save" onclick="submitTempGuest()">Save</button></div></div></div>`;
+}
+async function submitTempGuest(){
+  const v=id=>(document.getElementById(id)?.value||'').trim();
+  const name=v('tg-name'), father=v('tg-father'), mobile=v('tg-mobile').replace(/\D/g,''), room=v('tg-room'), until=v('tg-until');
+  if(!name){ toast('Enter the name.','error'); return; }
+  if(mobile&&mobile.length<10){ toast('The mobile number looks too short.','error'); return; }
+  if(!until||until<localDateStr()||until>dateStrPlus(120)){ toast('Choose a stay-until date within the next 120 days.','error'); return; }
+  const btn=document.getElementById('tg-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
+  const id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16);});
+  let path=null, warn='';
+  const f=document.getElementById('tg-photo')?.files?.[0];
+  if(f){ try{ const blob=await resizeImageForUpload(f); path=`guest-${id}.jpg`; await sbUploadFile('student-photos',path,blob); }catch(e){ path=null; warn=' (photo was not saved: '+e.message+')'; } }
+  try{
+    await sbRpc('temp_guest_add',{p_id:id,p_name:name,p_father:father,p_mobile:mobile,p_room:room,p_photo_path:path,p_until:until});
+    await loadTempGuests(); closeModal(); toast('Temporary student added'+warn+'.','success');
+  }catch(e){ if(btn){ btn.disabled=false; btn.textContent='Save'; } toast(e.message+' (run migration-v41.sql if you have not yet)','error'); }
+}
+function tempListModalHTML(){
+  const all=state.tempGuests||[], tab=state.tgTab||'active', isAdmin=state.user.role==='admin';
+  const list=all.filter(g=>tab==='active'?!g.left_at:!!g.left_at);
+  const row=g=>{ const ph=String(g.mobile||''), d=tgDays(g), bad=!g.left_at&&d<=0;
+    return `<div class="dues-row" style="flex-wrap:wrap;">
+      <div class="tg-av" data-path="${escAttr(g.photo_path||'')}" style="width:44px;height:44px;border-radius:50%;flex:none;background:${avatarColor(g.name)};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;background-size:cover;background-position:center;">${esc(initials(g.name))}</div>
+      <div class="dues-main"><b>${esc(g.name)}</b><small class="muted">${g.father_name?'S/o '+esc(g.father_name)+' · ':''}Room ${esc(g.room||'—')}${ph?' · '+esc(ph):''}</small>
+        <small style="${bad?'color:var(--red);font-weight:700;':'color:var(--muted);'}">${g.left_at?'Left '+esc(fmtTime(g.left_at)):'Until '+esc(fmtShortDate(g.stay_until))+' — '+esc(tgWhen(g))}</small></div>
+      <div class="dues-actions">${ph&&!g.left_at?callSmsHTML(ph,'',''):''}
+        ${!g.left_at?`<button class="dues-btn" onclick="tgCheckout('${escAttr(g.id)}','${escAttr(g.name)}')">✓ Left</button>`:''}
+        ${isAdmin&&!g.left_at?`<input type="date" id="tg-ext-${escAttr(g.id)}" min="${dateStrPlus(1)}" style="max-width:135px;" /><button class="dues-btn" onclick="tgExtend('${escAttr(g.id)}')">Extend</button>`:''}
+        ${isAdmin?`<button class="dues-btn" style="color:var(--red);" onclick="tgDelete('${escAttr(g.id)}','${escAttr(g.name)}')">🗑</button>`:''}</div></div>`; };
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal">
+    <h3>Temporary students</h3>
+    ${state.tempGuestsOk===false?`<p style="color:var(--red);font-size:13px;">Could not load — run migration-v41.sql in Supabase. (${esc(state.tempGuestsErr||'')})</p>`:''}
+    <div class="segmented" style="margin-bottom:10px;"><button class="${tab==='active'?'active':''}" onclick="state.tgTab='active';update()">Staying (${all.filter(g=>!g.left_at).length})</button><button class="${tab==='left'?'active':''}" onclick="state.tgTab='left';update()">Left (${all.filter(g=>g.left_at).length})</button></div>
+    ${list.length?`<div class="dues-list" style="max-height:55vh;overflow:auto;">${list.map(row).join('')}</div>`:'<p class="muted">Nobody here.</p>'}
+    <div class="modal-actions"><button class="btn btn-secondary" onclick="openTempGuest()">＋ Add temporary student</button><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
+}
+function tgCheckout(id,name){ confirmAction(`Mark ${name} as left?`,async()=>{ try{ await sbRpc('temp_guest_checkout',{p_id:id}); await loadTempGuests(); update(); toast('Marked as left.','success'); }catch(e){ toast(e.message,'error'); } }); }
+async function tgExtend(id){ const d=document.getElementById('tg-ext-'+id)?.value||''; if(!d){ toast('Pick the new date first.','error'); return; }
+  try{ await sbRpc('temp_guest_extend',{p_id:id,p_until:d}); await loadTempGuests(); update(); toast('Stay extended.','success'); }catch(e){ toast(e.message,'error'); } }
+function tgDelete(id,name){ confirmAction(`Delete ${name} permanently? (Use "Left" to keep the record.)`,async()=>{ try{ await sbRpc('temp_guest_delete',{p_id:id}); await loadTempGuests(); update(); toast('Deleted.','success'); }catch(e){ toast(e.message,'error'); } }); }
+function paintGuestPhotos(){
+  document.querySelectorAll('.tg-av[data-path]').forEach(async el=>{
+    const pth=el.getAttribute('data-path'); if(!pth||el.dataset.done) return; el.dataset.done='1';
+    const url=await getCachedPhotoUrl(pth); if(url&&el.isConnected){ el.style.backgroundImage=`url("${url}")`; el.textContent=''; }
+  });
+}
 function runPostRenderEffects(){
+  try{ paintGuestPhotos(); }catch(e){}
   if (state.modal && state.modal.type==='profile'){
     renderQRInto('qr-canvas-holder', state.modal.student.roll_no);
     applyPhoto('profile-photo-holder', state.modal.student, state.modal);
@@ -1438,7 +1542,7 @@ async function loadAllForRole(){
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
   if (state.user.role!=='gatekeeper') await Promise.all([loadVerifyCounts(),loadReceivers()]);
-  Promise.allSettled([loadAlertResolutions(),loadGateAlerts()]).then(()=>refreshBellBadge());
+  Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
   startBellPoll();
   startAutoSync();
 }
@@ -1611,7 +1715,7 @@ async function loadLeavesFor(studentId){ try{ return await sbSelect('leaves', `?
 async function loadAttendanceForDate(dateStr){ try{ return await sbSelectAll('attendance', `?att_date=eq.${dateStr}&select=*,students(roll_no,name)&order=created_at.asc`); }catch(e){ return []; } }
 async function loadAttendanceFor(studentId){ try{ return await sbSelect('attendance', `?student_id=eq.${studentId}&select=*&order=att_date.desc&limit=30`); }catch(e){ return []; } }
 async function loadBatches(){
-  try{ state.batches = await sbSelect('batches','?select=*&order=created_at.asc'); }
+  try{ state.batches = await sbSelect('batches','?select=*&order=created_at.asc'); state._feeCols=state.batches.length?('admission_fee' in state.batches[0]):null; }
   catch(e){ state.batches=[]; }
 }
 async function loadStaffBatchAccess(){
@@ -1671,13 +1775,14 @@ function navHTML(items, current, setter){
 function renderAdminShell(){
   const pendingCount = state.loginRequests.filter(r=>r.status==='pending').length;
   return `<div class="app-shell">
-    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['transactions','Transactions'],['dues','Dues'],['rooms','Rooms'],['missing','Missing Info'],['attendance','Attendance'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
+    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['transactions','Transactions'],['dues','Dues'],['batches','Batches'],['rooms','Rooms'],['missing','Missing Info'],['attendance','Attendance'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
     <div class="main-col">
       ${renderTopbar()}
       <main class="main">
         ${ state.adminTab==='dashboard'?renderDashboardTab():
            state.adminTab==='students'?renderStudentsTab():
            state.adminTab==='leaves'?renderLeavesTab():
+           state.adminTab==='batches'?renderBatchesTab():
            state.adminTab==='rooms'?renderRoomsTab():
            state.adminTab==='dues'?renderDuesTab():
            state.adminTab==='missing'?renderMissingTab():
@@ -1980,6 +2085,23 @@ function renderMissingTab(){
 /* ============================================================
    DUES LIST — all unpaid-fee students with one-tap call / WhatsApp to the guardian.
    ============================================================ */
+function phoneNum(ph){ ph=String(ph||'').replace(/\D/g,''); return ph.length===10?'91'+ph:ph; }
+function studentPhone(st){
+  const cs=parseContacts(st&&st.contacts).filter(c=>validPhone(c.phone));
+  const c=cs.find(c=>/student|self/i.test(c.label||'')); return c?String(c.phone).replace(/\D/g,''):'';
+}
+/* icon-only call + normal SMS buttons. who: 'Student' | 'Guardian' | '' */
+function callSmsHTML(ph,msg,who){
+  const n=phoneNum(ph); if(!n) return '';
+  const g=who==='Student'?'🎓':who==='Guardian'?'👪':'';
+  return `<span class="ic-grp" ${who?`title="${who}"`:''}>${g?`<small>${g}</small>`:''}<a class="ic-btn" href="tel:+${n}" title="Call ${who||''} +${n}" aria-label="Call ${who||''}">📞</a><a class="ic-btn ic-sms" href="sms:+${n}?&body=${encodeURIComponent(msg||'')}" title="Message ${who||''}" aria-label="Message ${who||''}">✉️</a></span>`;
+}
+/* student's own number + guardian number (deduplicated); guardianOverride lets alerts pass a known guardian phone */
+function contactIconsHTML(st,msg,guardianOverride){
+  st=st||{}; const sp=studentPhone(st), gp=String(guardianOverride||'').replace(/\D/g,'')||guardianPhone(st);
+  if(sp&&gp&&phoneNum(sp)===phoneNum(gp)) return callSmsHTML(gp,msg,'Guardian');
+  return callSmsHTML(sp,(msg||'').replace(/^Dear Guardian, /,'Hello '),'Student')+callSmsHTML(gp,msg,'Guardian');
+}
 function guardianPhone(st){
   const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone));
   const g=cs.find(c=>!/student|self/i.test(c.label||''))||cs[0]; return g?String(g.phone).replace(/\D/g,''):'';
@@ -2008,11 +2130,11 @@ function renderDuesTab(){
       <button class="btn btn-secondary btn-sm" onclick="exportDues()">Download list</button>
     </div>
     ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due,months})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
-      const msg=encodeURIComponent(`Dear Guardian, the hostel fee of ${s.name} (${s.roll_no}) has ${fmtMoney(due)} pending${months?' ('+months+')':''}. Kindly pay at the earliest. Thank you.`);
+      const msg=`Dear Guardian, the hostel fee of ${s.name} (${s.roll_no}) has ${fmtMoney(due)} pending${months?' ('+months+')':''}. Kindly pay at the earliest. Thank you.`;
       return `<div class="dues-row">
         <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}${months?' · due: '+esc(months):''}</small></div>
         <div class="dues-amt">${fmtMoney(due)}</div>
-        <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a><a class="dues-btn dues-wa" target="_blank" rel="noopener" href="https://wa.me/${num}?text=${msg}">💬 WhatsApp</a>`:'<span class="muted" style="font-size:12px;">No guardian number</span>'}</div>
+        <div class="dues-actions">${contactIconsHTML(s,msg)||'<span class="muted" style="font-size:12px;">No number on file</span>'}</div>
       </div>`;}).join('')}</div>
       ${rows.length>200?`<p class="muted">Showing the top 200. Use the filters or Download list for the rest.</p>`:''}`:'<p class="muted">No dues. 🎉</p>'}
   </div>`;
@@ -2327,6 +2449,80 @@ function renderOverdueMonthlyCard(){
     <table class="table"><tbody>${overdue.map(m=>`<tr style="cursor:pointer;" onclick="openStudentProfile('${escAttr(m.roll_no)}')"><td data-label="Student">${esc(m.name)} <span class="mono muted">${esc(m.roll_no)}</span></td><td data-label="Paid this month" class="text-due">${fmtMoney(m.paid_this_month)} of ${fmtMoney(m.fee_total)}</td></tr>`).join('')}</tbody></table>
   </div>`;
 }
+/* ================= BACKUP (admin) — data only; Aadhaar images are never included ================= */
+function lastBackupAt(){ try{ return localStorage.getItem('hostel_last_backup')||''; }catch(e){ return ''; } }
+function backupCardHTML(){
+  const last=lastBackupAt(), days=last?Math.floor((Date.now()-new Date(last).getTime())/86400000):null;
+  const old=days==null||days>=7;
+  return `<div class="card" style="margin-bottom:14px;${old?'border-color:#fde68a;background:#fffbeb;':''}"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
+    <div><b>💾 Data backup</b><div class="muted" style="font-size:12.5px;">${last?`Last backup on this device: ${esc(fmtTime(last))}${days>=1?` (${days} day${days===1?'':'s'} ago)`:' (today)'}`:'No backup downloaded from this device yet.'}${old?' — please take one now.':''}<br>Students, payments, batches, leaves and rooms. Documents/Aadhaar images are not included.</div></div>
+    <button class="btn btn-primary" id="backup-btn" onclick="downloadBackup()">⬇ Download backup</button></div></div>`;
+}
+async function downloadBackup(){
+  if(state.user.role!=='admin'){ toast('Only an admin can download a backup.','error'); return; }
+  const btn=document.getElementById('backup-btn'); if(btn){ btn.disabled=true; btn.textContent='Collecting…'; }
+  const tables=[['students','?select=*&order=roll_no.asc'],['batches','?select=*'],['student_batches','?select=*'],['payments','?select=*&order=created_at.asc,id.asc'],['leaves','?select=*&order=created_at.asc,id.asc'],['app_settings','?select=*']];
+  const data={}, skipped=[];
+  try{
+    for(const [t,q] of tables){ try{ data[t]=await sbSelectAll(t,q); }catch(e){ skipped.push(t); } }
+    if(!data.students||!data.payments) throw new Error('Could not read students/payments — nothing was saved.');
+    const stamp=new Date().toISOString().slice(0,16).replace(/[:T]/g,'-');
+    const meta={exported_at:new Date().toISOString(),by:state.user.name||'',skipped_tables:skipped,counts:Object.fromEntries(Object.entries(data).map(([k,v])=>[k,v.length]))};
+    const toCsv=rows=>{ if(!rows.length) return ''; const cols=[...new Set(rows.flatMap(r=>Object.keys(r)))]; return [cols.join(',')].concat(rows.map(r=>cols.map(c=>{ const v=r[c]; return csvEscape(v&&typeof v==='object'?JSON.stringify(v):v); }).join(','))).join('\n'); };
+    if(typeof JSZip!=='undefined'){
+      const z=new JSZip(); z.file('backup.json',JSON.stringify({meta,data},null,1)); z.file('_info.json',JSON.stringify(meta,null,1));
+      Object.entries(data).forEach(([k,v])=>z.file(k+'.csv','\uFEFF'+toCsv(v)));
+      const blob=await z.generateAsync({type:'blob'}); const url=URL.createObjectURL(blob);
+      const a=document.createElement('a'); a.href=url; a.download=`hostel-backup-${stamp}.zip`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),1500);
+    } else downloadTextFile(JSON.stringify({meta,data}),`hostel-backup-${stamp}.json`,'application/json');
+    try{ localStorage.setItem('hostel_last_backup',new Date().toISOString()); }catch(e){}
+    toast(`Backup downloaded (${data.students.length} students, ${data.payments.length} payments)${skipped.length?' — skipped: '+skipped.join(', '):''}. Keep it somewhere safe.`,'success');
+  }catch(e){ toast(e.message,'error'); }
+  update();
+}
+
+/* ================= Admin: change which months a payment covers ================= */
+function openPayMonths(payId,roll){ state.modal={type:'payMonths',payId,roll}; update(); setTimeout(payMonthsSum,0); }
+function payMonthsModalHTML(m){
+  const st=state.students.find(x=>x.roll_no===m.roll), l=monthLedger(st), pay=((state._monthPay||{})[st&&st.id]||[]).find(x=>x.id===m.payId);
+  if(!l||!pay) return `<div class="modal-overlay" onclick="closeModal()"><div class="modal"><p>Payment not found.</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
+  const cur=(pay.month_alloc&&typeof pay.month_alloc==='object')?pay.month_alloc:{};
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal be-modal">
+    <div class="be-head"><h3>Payment months</h3><button class="icon-btn" onclick="closeModal()" aria-label="Close">✕</button></div>
+    <p class="muted" style="margin:4px 0 10px;">${esc(st.name)} · ${fmtMoney(pay.amount)} paid on ${esc(fmtTime(pay.created_at))}.<br>Write how much of it goes to each item. The total must equal <b>${fmtMoney(pay.amount)}</b>.</p>
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px;">
+      ${l.items.map(r=>`<label style="font-size:12.5px;">${esc(r.label)}${r.extra?'':''}<input type="number" min="0" class="pm-in" data-k="${r.key}" value="${cur[r.key]||''}" oninput="payMonthsSum()" placeholder="0" /></label>`).join('')}
+    </div>
+    <div id="pm-sum" style="margin:10px 0;font-weight:700;"></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="clearPayMonths()">Remove tags (auto-apply)</button><button class="btn btn-primary" id="pm-save" onclick="savePayMonths()">Save</button></div></div></div>`;
+}
+function payMonthsSum(){
+  const m=state.modal; if(!m||m.type!=='payMonths') return;
+  const st=state.students.find(x=>x.roll_no===m.roll), pay=((state._monthPay||{})[st&&st.id]||[]).find(x=>x.id===m.payId); if(!pay) return;
+  const tot=[...document.querySelectorAll('.pm-in')].reduce((a,i)=>a+(Number(i.value)||0),0), diff=Math.round((Number(pay.amount)-tot)*100)/100;
+  const el=document.getElementById('pm-sum'), sv=document.getElementById('pm-save');
+  if(el) el.innerHTML=diff===0?`<span class="text-paid">✓ ${fmtMoney(tot)} — matches</span>`:`<span class="text-due">${fmtMoney(tot)} entered — ${diff>0?fmtMoney(diff)+' still to place':fmtMoney(-diff)+' too much'}</span>`;
+  if(sv) sv.disabled=diff!==0;
+}
+async function _setPayMonths(alloc){
+  const m=state.modal; if(state.user.role!=='admin'){ toast('Only an admin can change this.','error'); return; }
+  try{ await sbRpc('set_payment_months',{p_payment_id:m.payId,p_alloc:alloc}); await loadMonthPay(); state.modal=null; update(); toast('Saved.','success'); }
+  catch(e){ toast(e.message+(/function|schema cache/i.test(e.message)?' (run migration-v39.sql)':''),'error'); }
+}
+function savePayMonths(){
+  const alloc={}; document.querySelectorAll('.pm-in').forEach(i=>{ const v=Number(i.value)||0; if(v>0) alloc[i.dataset.k]=Math.round(v*100)/100; });
+  if(!Object.keys(alloc).length){ toast('Enter at least one amount, or use "Remove tags".','error'); return; }
+  _setPayMonths(alloc);
+}
+function clearPayMonths(){ confirmAction('Remove the month tags from this payment? It will then fill the oldest unpaid items automatically.',()=>_setPayMonths(null)); }
+function payHistoryHTML(s){
+  if(state.user.role!=='admin'||!state._monthPay) return '';
+  const rows=(state._monthPay[s.id]||[]).slice().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)); if(!rows.length) return '';
+  const lab=k=>k==='admission'?'Admission':k==='material'?'Material':(batchMonths(state.batches.find(b=>b.id===s.batch_id)).find(x=>x.key===k)||{label:k}).label;
+  return `<details class="fold"><summary><b>Payments &amp; months</b> <span class="muted">(${rows.length})</span></summary>
+    ${rows.map(r=>`<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid var(--border);font-size:13px;"><div><b>${fmtMoney(r.amount)}</b> <span class="muted">${esc(fmtTime(r.created_at))}</span><br><span class="muted">${r.month_alloc?Object.entries(r.month_alloc).map(([k,v])=>esc(lab(k))+' '+fmtMoney(v)).join(' · '):'not tagged — applied automatically'}</span></div><button class="icon-btn" onclick="openPayMonths('${escAttr(r.id)}','${escAttr(s.roll_no)}')">✏️ Months</button></div>`).join('')}
+  </details>`;
+}
 function renderDashboardTab(){
   const stats = computeStats();
   const dues = visibleStudents().filter(s=>(s.fee_total||0)>(s.fee_paid||0));
@@ -2337,6 +2533,7 @@ function renderDashboardTab(){
   });
   const recent = filteredVisibleActivity().slice(0,8);
   return `
+  ${state.user.role==='admin'?backupCardHTML():''}
   <div class="stat-grid">
     <div class="stat-card"><div class="stat-num">${stats.totalStudents}</div><div class="stat-label">👥 Total students</div></div>
     <div class="stat-card"><div class="stat-num">${stats.present}</div><div class="stat-label">🏠 Present in campus</div></div>
@@ -2459,9 +2656,9 @@ function renderStudentsTab(){
         <button class="${state.studentsView==='active'?'active':''}" onclick="setStudentsView('active')">Active</button>
         <button class="${state.studentsView==='recycle'?'active':''}" onclick="setStudentsView('recycle')">Recycle bin</button>
       </div>` : ''}
-      ${isAdmin? `<button class="btn btn-secondary" onclick="openBatchesModal()">Batches</button>` : ''}
       ${isAdmin && state.studentsView==='active'? `<button class="btn btn-secondary" onclick="openBulkImport()">Bulk import</button>` : ''}
       ${isAdmin? `<button class="btn btn-secondary" onclick="exportCSV(); if(state.studentsView!=='recycle') exportPaymentsCSV();">Export ${state.studentsView==='recycle'?'recycle bin':'(+ payments)'}</button>` : ''}
+      ${state.studentsView==='active' && canAdd? `<button class="btn btn-secondary" onclick="openTempGuest()">＋ Temporary student</button><button class="btn btn-ghost" onclick="openTempList()">Temp list${(state.tempGuests||[]).filter(g=>!g.left_at).length?' ('+(state.tempGuests||[]).filter(g=>!g.left_at).length+')':''}</button>` : ''}
       ${state.studentsView==='active' && canAdd? `<button class="btn btn-primary" onclick="openStudentForm(null)">Add student</button>` : ''}
     </div>
   </div>
@@ -2549,6 +2746,89 @@ function loadPhotosForVisibleCards(){ /* no-op: list views deliberately never do
 /* ============================================================
    BATCHES
    ============================================================ */
+function renderBatchesTab(){
+  const showArch=!!state.batchTabArchived;
+  const list=state.batches.filter(b=>!!b.is_archived===showArch);
+  const stat=b=>{ const m=state.students.filter(x=>!x.archived&&x.batch_id===b.id); const paid=m.reduce((a,x)=>a+(Number(x.fee_paid)||0),0);
+    const due=m.reduce((a,x)=>{ const lg=monthLedger(x); return a+(lg?lg.dueAmount:Math.max(0,(Number(x.fee_total)||0)-(Number(x.fee_paid)||0))); },0); return {n:m.length,paid,due}; };
+  const card=b=>{ const st=stat(b), n=batchMonths(b).length;
+    return `<div class="bt-card">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div><b style="font-size:16px;">${esc(b.name)}</b><div class="mono muted">${esc(b.short_code||'—')}</div></div>
+        <span class="badge" style="${b.is_archived?'background:var(--red-soft);color:var(--red);':b.is_active===false?'':'background:#ecfdf5;color:#047857;'}">${b.is_archived?'Archived':b.is_active===false?'Inactive':'Active'}</span></div>
+      <div class="muted" style="font-size:12.5px;">${b.starts_on?esc(fmtShortDate(b.starts_on))+(b.ends_on?' → '+esc(fmtShortDate(b.ends_on)):''):'No dates set'}${n?` · ${n} months`:''}${b.description?'<br>'+esc(b.description):''}</div>
+      <div class="bt-fees">
+        <div><small>Monthly</small><b>${fmtMoney(b.monthly_fee_amount)}</b></div>
+        <div><small>One-time</small><b>${fmtMoney(b.onetime_fee_amount)}</b></div>
+        <div><small>Admission</small><b>${fmtMoney(b.admission_fee||0)}</b></div>
+        <div><small>Material</small><b>${fmtMoney(b.material_fee||0)}</b></div>
+      </div>
+      ${n?`<div style="font-size:13px;">Course total <b>${fmtMoney(batchCourseTotal(b))}</b></div>`:''}
+      ${state._feeCols===true&&!b.is_archived?`<button class="icon-btn" style="text-align:left;" onclick="toggleBatchAdvance('${escAttr(b.id)}')">First &amp; last month at admission: <b style="color:${b.advance_last_month?'#047857':'var(--muted)'};">${b.advance_last_month?'ON':'OFF'}</b> — tap to ${b.advance_last_month?'disable':'enable'}</button>`:''}
+      ${(()=>{const bad=oldTotalStudents(b); return bad.length&&!b.is_archived?`<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;font-size:12.5px;">⚠ <b>${bad.length}</b> monthly student${bad.length===1?' has':'s have'} a bigger amount than this batch's monthly fee (e.g. ${esc(bad[0].name)}: ${fmtMoney(bad[0].fee_total)}) — probably the full course fee was typed.<br><button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="fixMonthlyFees('${escAttr(b.id)}')">Set them to ${fmtMoney(b.monthly_fee_amount)} / month</button></div>`:'';})()}
+      <div style="display:flex;gap:14px;font-size:13px;flex-wrap:wrap;"><span>👥 <b>${st.n}</b> students</span><span class="text-paid">Paid <b>${fmtMoney(st.paid)}</b></span><span class="text-due">Due <b>${fmtMoney(st.due)}</b></span></div>
+      <div class="row-actions" style="display:flex;gap:6px;flex-wrap:wrap;">${b.is_archived?`<button class="icon-btn" onclick="restoreBatch('${escAttr(b.id)}')">Restore</button>`:`<button class="icon-btn" onclick="openBatchEditor('${escAttr(b.id)}')">✏️ Edit</button><button class="icon-btn" onclick="openBatchAssignModal('${escAttr(b.id)}')">👥 Students</button><button class="icon-btn icon-danger" onclick="archiveBatch('${escAttr(b.id)}')">Archive</button><button class="icon-btn icon-danger" onclick="deleteBatch('${escAttr(b.id)}')">🗑 Delete</button>`}</div>
+    </div>`; };
+  return `<div class="card"><div class="card-head"><h3>Batches</h3>
+      <span style="display:flex;gap:8px;"><button class="btn btn-secondary btn-sm" onclick="state.batchTabArchived=${!showArch};update()">${showArch?'← Active batches':'Archived ('+state.batches.filter(b=>b.is_archived).length+')'}</button><button class="btn btn-primary btn-sm" onclick="openBatchEditor(null)">＋ New batch</button></span></div>
+    ${list.length?`<div class="bt-grid">${list.map(card).join('')}</div>`:'<p class="empty-hint">No batches here yet.</p>'}</div>`;
+}
+function oldTotalStudents(b){ const m=Number(b.monthly_fee_amount)||0; if(m<=0) return []; return state.students.filter(x=>!x.archived&&x.batch_id===b.id&&x.fee_mode==='monthly'&&(Number(x.fee_total)||0)>m); }
+function fixMonthlyFees(id){
+  const b=state.batches.find(x=>x.id===id); if(!b) return; const list=oldTotalStudents(b);
+  if(state.user.role!=='admin'){ toast('Only an admin can do this.','error'); return; }
+  confirmAction(`Set ${list.length} student(s) in "${b.name}" to ${fmtMoney(b.monthly_fee_amount)} per month? Their amount currently is higher (a full-course figure). Payments already recorded are NOT changed.`,async()=>{
+    let done=0; try{
+      const ids=list.map(x=>x.id);
+      for(let i=0;i<ids.length;i+=50){
+        const r=await sbUpdate('students',`?id=in.(${ids.slice(i,i+50).map(encodeURIComponent).join(',')})`,{fee_total:Number(b.monthly_fee_amount)});
+        if(!Array.isArray(r)) throw new Error('Unexpected response.'); done+=r.length;
+      }
+      if(done!==ids.length) throw new Error(`Only ${done} of ${ids.length} were changed (access rules blocked the rest).`);
+      await loadStudents(); update(); toast(`${done} students set to ${fmtMoney(b.monthly_fee_amount)} / month.`,'success');
+    }catch(e){ try{ await loadStudents(); }catch(_){} update(); toast(e.message,'error'); }
+  });
+}
+function openBatchEditor(id){ state.modal={type:'batchEditor',editBatchId:id||null}; update(); setTimeout(batchFeeCalc,0); }
+function batchMonthsInput(){
+  const st=document.getElementById('batch-start')?.value, n=parseInt(document.getElementById('batch-months')?.value,10);
+  if(!n||n<1) return; if(!st){ toast('Pick the start date first.','error'); return; }
+  const d=new Date(st+'T00:00:00'), e=new Date(d.getFullYear(),d.getMonth()+Math.min(n,24)-1,1);
+  document.getElementById('batch-end').value=e.getFullYear()+'-'+String(e.getMonth()+1).padStart(2,'0')+'-01';
+  batchFeeCalc();
+}
+function batchEditorHTML(m){
+  const e=state.batches.find(x=>x.id===m.editBatchId&&!x.is_archived)||null;
+  const n=e&&e.starts_on&&e.ends_on?batchMonths(e).length:'';
+  const sec=(t,sub)=>`<div class="be-sec"><b>${t}</b>${sub?`<span class="muted">${sub}</span>`:''}</div>`;
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg be-modal">
+    <div class="be-head"><h3>${e?'Edit batch':'New batch'}</h3><button class="icon-btn" onclick="closeModal()" aria-label="Close">✕</button></div>
+    ${sec('1 · Basics')}
+    <div class="form-grid two-col">
+      <label>Batch name<input id="batch-name" maxlength="120" value="${esc(e?.name||'')}" placeholder="e.g. Self Study Oct 2026" /></label>
+      <label>Short code<input id="batch-shortcode" maxlength="12" value="${esc(e?.short_code||'')}" placeholder="e.g. SS26" /></label>
+    </div>
+    <div class="form-grid"><label>Description <span class="muted">(optional)</span><textarea id="batch-description" rows="2" maxlength="2000">${esc(e?.description||'')}</textarea></label></div>
+    ${sec('2 · Course duration','Choose how many months this batch runs')}
+    <div class="form-grid be-3">
+      <label>Starts in<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
+      <label>Number of months<input id="batch-months" type="number" min="1" max="24" value="${n}" oninput="batchMonthsInput()" placeholder="e.g. 6" /></label>
+      <label>Last month<input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(e?.ends_on||'')}" /></label>
+    </div>
+    ${sec('3 · Fees','Monthly batches: type the fee per month (the total is worked out for you)')}
+    <div class="form-grid be-3">
+      <label>Per-month fee (₹)<input id="batch-monthly" type="number" min="0" oninput="batchFeeCalc()" value="${e?.monthly_fee_amount??0}" /></label>
+      <label>Admission fee (₹)<input id="batch-adm" type="number" min="0" oninput="batchFeeCalc()" value="${e?.admission_fee??0}" /></label>
+      <label>Material fee (₹)<input id="batch-mat" type="number" min="0" oninput="batchFeeCalc()" value="${e?.material_fee??0}" /></label>
+    </div>
+    <div class="be-total"><div id="batch-fee-sum" style="font-size:13.5px;">Set the start date to see the course total.</div>
+      <div class="form-grid" style="margin:0;"><label>…or type the whole course total and I'll set the monthly fee<input id="batch-total" type="number" min="0" oninput="batchFeeFromTotal()" placeholder="Total (₹)" /></label></div></div>
+    <div class="form-grid"><label>One-time (pay-in-full) fee (₹) <span class="muted">— only for students who pay everything once</span><input id="batch-onetime" type="number" min="0" value="${e?.onetime_fee_amount??0}" /></label></div>
+    ${sec('4 · Options')}
+    <label class="be-toggle"><input type="checkbox" id="batch-adv" ${e?.advance_last_month?'checked':''} /><span><b>Collect first &amp; last month at admission</b><small class="muted">Switch off and this batch works as a normal month-by-month batch.</small></span></label>
+    <div class="form-grid"><label>Status<select id="batch-active"><option value="true" ${e?.is_active!==false?'selected':''}>Active</option><option value="false" ${e?.is_active===false?'selected':''}>Inactive</option></select></label></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="batch-save-btn" onclick="saveBatch()">${e?'Save changes':'Create batch'}</button></div>
+  </div></div>`;
+}
 function openBatchesModal(){ state.modal={type:'batches',editBatchId:null,batchArchiveView:false}; update(); }
 function setBatchArchiveView(show){if(state.modal?.type==='batches'){state.modal.batchArchiveView=!!show;state.modal.editBatchId=null;update();}}
 function batchesModalHTML(){
@@ -2562,7 +2842,7 @@ function batchesModalHTML(){
     <table class="table"><thead><tr><th>Batch / code</th><th>Fees</th><th>Students</th><th>Status</th><th></th></tr></thead>
       <tbody>${shownBatches.length?shownBatches.map(b=>`<tr>
         <td data-label="Batch"><b>${esc(b.name)}</b><div class="mono muted">${esc(b.short_code||'—')}</div>${b.description?`<div class="muted">${esc(b.description)}</div>`:''}${b.starts_on?`<div class="muted">${esc(b.starts_on)}${b.ends_on?' – '+esc(b.ends_on):''}</div>`:''}</td>
-        <td data-label="Fees">Monthly ${fmtMoney(b.monthly_fee_amount)}<div class="muted">One-time ${fmtMoney(b.onetime_fee_amount)}</div></td>
+        <td data-label="Fees">Monthly ${fmtMoney(b.monthly_fee_amount)}<div class="muted">One-time ${fmtMoney(b.onetime_fee_amount)}</div>${state._feeCols===true&&!b.is_archived?`<div style="margin-top:4px;"><button class="icon-btn" onclick="toggleBatchAdvance('${escAttr(b.id)}')">First &amp; last month at admission: <b style="color:${b.advance_last_month?'var(--green,#047857)':'var(--muted)'};">${b.advance_last_month?'ON':'OFF'}</b> — tap to ${b.advance_last_month?'disable':'enable'}</button></div>`:''}${(Number(b.admission_fee)||Number(b.material_fee))?`<div class="muted">Admission ${fmtMoney(b.admission_fee||0)} · Material ${fmtMoney(b.material_fee||0)}</div><div class="muted"><b>Course total ${fmtMoney(batchCourseTotal(b))}</b></div>`:''}</td>
         <td data-label="Students">${(state.batchMemberships||[]).filter(x=>x.batch_id===b.id).length}</td>
         <td data-label="Status">${b.is_archived?`<span class="text-due">Archived</span><div class="muted">${fmtTime(b.archived_at)}</div>`:b.is_active===false?'Inactive':'Active'}</td>
         <td data-label="" class="row-actions">${b.is_archived?`<button class="icon-btn" onclick="restoreBatch('${escAttr(b.id)}')">Restore batch &amp; eligible students</button>`:`<button class="icon-btn" onclick="editBatch('${escAttr(b.id)}')">Edit</button><button class="icon-btn" onclick="openBatchAssignModal('${escAttr(b.id)}')">Students</button><button class="icon-btn icon-danger" onclick="archiveBatch('${escAttr(b.id)}')">Archive</button><button class="icon-btn icon-danger" onclick="deleteBatch('${escAttr(b.id)}')">Delete</button>`}</td>
@@ -2572,10 +2852,15 @@ function batchesModalHTML(){
     ${m.batchArchiveView?'':`<div class="form-grid two-col">
       <label>Batch name<input id="batch-name" maxlength="120" value="${esc(editing?.name||'')}" placeholder="e.g. Officer Batch 2.0" /></label>
       <label>Short code<input id="batch-shortcode" maxlength="12" value="${esc(editing?.short_code||'')}" placeholder="e.g. OFF2" /></label>
-      <label>Monthly fee (₹)<input id="batch-monthly" type="number" min="0" value="${editing?.monthly_fee_amount??0}" /></label>
+      <label>Monthly fee (₹)<input id="batch-monthly" type="number" min="0" oninput="batchFeeCalc()" value="${editing?.monthly_fee_amount??0}" /></label>
       <label>One-time fee (₹)<input id="batch-onetime" type="number" min="0" value="${editing?.onetime_fee_amount??0}" /></label>
-      <label>Starts on<input id="batch-start" type="date" value="${esc(editing?.starts_on||'')}" /></label>
-      <label>Ends on<input id="batch-end" type="date" value="${esc(editing?.ends_on||'')}" /></label>
+      <label>Admission fee (₹) <span class="muted">— new students; waived for old</span><input id="batch-adm" type="number" min="0" oninput="batchFeeCalc()" value="${editing?.admission_fee??0}" /></label>
+      <label>Material fee (₹)<input id="batch-mat" type="number" min="0" oninput="batchFeeCalc()" value="${editing?.material_fee??0}" /></label>
+      <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="batch-adv" style="width:auto;" ${editing?.advance_last_month?'checked':''} /> Collect first &amp; last month fee at admission</label>
+      <label>Total course fee (₹) <span class="muted">— type it to set the monthly fee</span><input id="batch-total" type="number" min="0" oninput="batchFeeFromTotal()" /></label>
+      <div id="batch-fee-sum" class="muted" style="font-size:12.5px;align-self:end;padding-bottom:8px;"></div>
+      <label>Starts on<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(editing?.starts_on||'')}" /></label>
+      <label>Ends on<input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(editing?.ends_on||'')}" /></label>
       <label>Active<select id="batch-active"><option value="true" ${editing?.is_active!==false?'selected':''}>Active</option><option value="false" ${editing?.is_active===false?'selected':''}>Inactive</option></select></label>
       <label>Description<textarea id="batch-description" rows="2" maxlength="2000">${esc(editing?.description||'')}</textarea></label>
     </div>
@@ -2583,7 +2868,33 @@ function batchesModalHTML(){
     ${m.batchArchiveView?'<div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div>':''}
   </div></div>`;
 }
-function editBatch(id){ state.modal.editBatchId=id||null; update(); }
+async function toggleBatchAdvance(id){
+  const b=state.batches.find(x=>x.id===id); if(!b) return;
+  const on=!b.advance_last_month;
+  confirmAction(on?`Turn ON "first & last month at admission" for ${b.name}? The last month will show as due for every student in this batch.`:`Turn OFF for ${b.name}? This batch goes back to normal month-by-month fees (no advance last month).`,async()=>{
+    try{ const r=await sbUpdate('batches',`?id=eq.${encodeURIComponent(id)}`,{advance_last_month:on}); if(!Array.isArray(r)||!r.length) throw new Error('Not saved — only an admin can change batch settings.'); await loadBatches(); update(); toast(on?'Advance months turned ON.':'This batch now works as normal monthly.','success'); }
+    catch(e){ toast(e.message+(/column|schema/i.test(e.message)?' (run migration-v42.sql)':''),'error'); }
+  });
+}
+function batchCourseTotal(b){ const n=batchMonths(b).length; return (Number(b.monthly_fee_amount)||0)*n+(Number(b.admission_fee)||0)+(Number(b.material_fee)||0); }
+function _bf(id){ return Number(document.getElementById(id)?.value||0)||0; }
+function _bfMonths(){ return batchMonths({starts_on:document.getElementById('batch-start')?.value||null,ends_on:document.getElementById('batch-end')?.value||null}).length; }
+function batchFeeCalc(){
+  const n=_bfMonths(), m=_bf('batch-monthly'), a=_bf('batch-adm'), t=_bf('batch-mat');
+  const el=document.getElementById('batch-fee-sum'), tot=document.getElementById('batch-total');
+  const mi=document.getElementById('batch-months'); if(mi&&document.activeElement!==mi) mi.value=(document.getElementById('batch-start')?.value&&document.getElementById('batch-end')?.value)?n:'';
+  if(!el) return;
+  if(!document.getElementById('batch-start')?.value){ el.textContent='Set the start date to see the course total.'; return; }
+  const total=m*n+a+t; el.innerHTML=`${n} month${n===1?'':'s'} × ${fmtMoney(m)} + ${fmtMoney(a)} + ${fmtMoney(t)} = <b>${fmtMoney(total)}</b>`;
+  if(tot&&document.activeElement!==tot) tot.value=total||'';
+}
+function batchFeeFromTotal(){
+  const n=_bfMonths(); if(!n){ toast('Set the start date (and end date) first so the months are known.','error'); return; }
+  const rest=_bf('batch-total')-_bf('batch-adm')-_bf('batch-mat'); const mo=document.getElementById('batch-monthly');
+  if(mo) mo.value=rest>0?Math.round(rest/n):0;
+  batchFeeCalc();
+}
+function editBatch(id){ state.modal.editBatchId=id||null; update(); setTimeout(batchFeeCalc,0); }
 async function saveBatch(){
   const name=document.getElementById('batch-name').value.trim();
   const short_code=document.getElementById('batch-shortcode').value.trim()||null;
@@ -2598,10 +2909,17 @@ async function saveBatch(){
   if(starts_on&&ends_on&&starts_on>ends_on){toast('End date cannot be earlier than start date.','error');return;}
   const btn=document.getElementById('batch-save-btn');if(btn){btn.disabled=true;btn.textContent='Saving…';}
   const details={name,short_code,monthly_fee_amount,onetime_fee_amount,starts_on,ends_on,description,is_active};
+  const admission_fee=_bf('batch-adm'), material_fee=_bf('batch-mat');
+  if(admission_fee<0||material_fee<0){toast('Fees cannot be negative.','error');return;}
+  const withFees=Object.assign({},details,{admission_fee,material_fee,advance_last_month:!!document.getElementById('batch-adv')?.checked});
+  const doSave=d=>state.modal.editBatchId?sbUpdate('batches',`?id=eq.${encodeURIComponent(state.modal.editBatchId)}`,d):sbInsert('batches',d);
   try{
-    if(state.modal.editBatchId) await sbUpdate('batches',`?id=eq.${encodeURIComponent(state.modal.editBatchId)}`,details);
-    else await sbInsert('batches',details);
-    state.modal.editBatchId=null;
+    if(state._feeCols===false){ if(admission_fee||material_fee) toast('Admission/material fees were NOT saved — run migration-v42.sql first.','error'); await doSave(details); }
+    else{
+      try{ await doSave(withFees); }
+      catch(e1){ if(/admission_fee|material_fee|schema cache|column/i.test(e1.message||'')){ await doSave(details); if(admission_fee||material_fee) toast('Saved, but admission/material fees were NOT stored — run migration-v42.sql first.','error'); } else throw e1; }
+    }
+    state.modal=null;
     await loadBatches();chooseInitialBatch();update();toast('Batch saved.','success');
   }catch(e){toast(e.message,'error');if(btn){btn.disabled=false;btn.textContent='Save';}}
 }
@@ -2618,7 +2936,7 @@ function archiveBatch(id){
       const result=await sbRpc('vidya_archive_batch',{p_batch_id:id});
       state._allPayments=null;state._myPayments=null;state._attendanceList=null;state._roster=null;
       await Promise.all([loadBatches(),loadStudents(),loadStudentBatchMemberships(),loadLeaves(),loadActivity(),loadMonthlyPaymentStatus()]);
-      chooseInitialBatch();state.modal={type:'batches',editBatchId:null,batchArchiveView:true};update();
+      chooseInitialBatch();state.modal=null;update();
       toast(`Batch archived. ${Number(result?.newly_archived||0)} student(s) moved to recycle bin.`,'success');
     }catch(e){toast('Could not archive batch: '+e.message,'error');}
   });
@@ -2630,7 +2948,7 @@ function restoreBatch(id){
       const result=await sbRpc('vidya_restore_batch',{p_batch_id:id});
       state._allPayments=null;state._myPayments=null;state._attendanceList=null;state._roster=null;
       await Promise.all([loadBatches(),loadStudents(),loadStudentBatchMemberships(),loadLeaves(),loadActivity(),loadMonthlyPaymentStatus()]);
-      chooseInitialBatch();state.modal={type:'batches',editBatchId:null,batchArchiveView:false};update();
+      chooseInitialBatch();state.modal=null;update();
       toast(`Batch restored. ${Number(result?.restored_students||0)} student(s) restored.`,'success');
     }catch(e){toast('Could not restore batch: '+e.message,'error');}
   });
@@ -2674,6 +2992,12 @@ function applyBatchFeeAmount(){
   const mode = document.getElementById('f-feemode').value;
   const amount = mode==='monthly' ? batch.monthly_fee_amount : batch.onetime_fee_amount;
   if(amount != null && Number.isFinite(Number(amount)))document.getElementById('f-feetotal').value=amount;
+  const w=document.getElementById('f-extra-wrap'); if(w) w.style.display=mode==='monthly'?'':'none';
+  if(w&&mode==='monthly'&&!(state.modal&&state.modal.existing&&!state.modal.readmit)) { const old=document.getElementById('f-old')?.checked; document.getElementById('f-adm').value=old?0:(Number(batch.admission_fee)||0); document.getElementById('f-mat').value=Number(batch.material_fee)||0; }
+}
+function onOldStudentToggle(){
+  const batch=state.batches.find(b=>b.id===document.getElementById('f-batch')?.value);
+  document.getElementById('f-adm').value=document.getElementById('f-old').checked?0:(Number(batch?.admission_fee)||0);
 }
 
 /* ---------- Bulk-assign existing students to a batch ---------- */
@@ -2885,12 +3209,16 @@ function studentFormModalHTML(existing, contacts){
           <option value="onetime" ${(s.fee_mode||'onetime')==='onetime'?'selected':''}>One-time</option>
           <option value="monthly" ${s.fee_mode==='monthly'?'selected':''}>Monthly</option>
         </select></label>
-        <label>Fee amount (₹)<input id="f-feetotal" type="number" value="${initialFeeAmount}" /></label>
+        <label>Fee amount (₹) <span class="muted">(per month if Monthly)</span><input id="f-feetotal" type="number" value="${initialFeeAmount}" /></label>
       </div>
-      ${(!isEdit && !readmit) ? `<div class="form-grid two-col" id="sf-stay">
-        <label>Stay type<select id="f-stay" onchange="document.getElementById('f-trial-wrap').style.display=this.value==='trial'?'':'none'"><option value="regular">Regular admission</option><option value="trial">Temporary trial stay</option></select></label>
-        <label id="f-trial-wrap" style="display:none">Trial ends on<input type="date" id="f-trial-until" min="${dateStrPlus(1)}" max="${dateStrPlus(120)}" /></label>
-      </div>` : ''}
+      ${state._feeCols===true?`<div id="f-extra-wrap" style="display:${s.fee_mode==='monthly'?'':'none'};">
+        <div class="form-grid two-col">
+          <label>Admission fee (₹)<input id="f-adm" type="number" min="0" value="${s.admission_fee!=null?s.admission_fee:(primaryBatch?.admission_fee??0)}" /></label>
+          <label>Material fee (₹)<input id="f-mat" type="number" min="0" value="${s.material_fee!=null?s.material_fee:(primaryBatch?.material_fee??0)}" /></label>
+        </div>
+        <label style="display:flex;gap:8px;align-items:center;margin:2px 0 10px;"><input type="checkbox" id="f-old" style="width:auto;" ${(existing&&!readmit&&Number(s.admission_fee)===0&&Number(primaryBatch?.admission_fee)>0)?'checked':''} onchange="onOldStudentToggle()" /> Old student — admission charge waived</label>
+      </div>`:''}
+
       ${isEdit ? `
       <div class="form-grid">
         <label>Fee paid so far<div style="margin-top:5px; padding:10px 11px; background:var(--input-bg); border:1.5px solid var(--border); border-radius:9px;">${fmtMoney(s.fee_paid)} <span class="muted">— use "Record a payment" in their profile to add more</span></div></label>
@@ -2959,6 +3287,11 @@ async function submitStudentForm(){
   const payload = { name, room, gender, batch_id:batchId, father_name:father, mother_name:mother,
     addr_village_town:addrVillage, addr_po:addrPo, addr_ps:addrPs, addr_district:addrDistrict, addr_state:addrState, addr_pin:addrPin,
     contacts, fee_mode:feeMode, fee_total:feeTotal };
+  if(state._feeCols===true && document.getElementById('f-adm')){
+    const mo=feeMode==='monthly';
+    payload.admission_fee=mo?Math.max(0,Number(document.getElementById('f-adm').value)||0):0;
+    payload.material_fee=mo?Math.max(0,Number(document.getElementById('f-mat').value)||0):0;
+  }
   if(!originalRollNo && !readmit && document.getElementById('f-stay')?.value==='trial'){
     const tu=document.getElementById('f-trial-until')?.value||'';
     if(!tu||tu<=localDateStr()||tu>dateStrPlus(120)){toast('Choose a trial end date within the next 120 days.','error');return;}
@@ -3004,9 +3337,10 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
     let row;
     if(readmit){
       // bring the archived student back (new term, fee_paid = 0), then save any edited details on the SAME record
-      const det=Object.assign({},payload); delete det.batch_id; delete det.fee_mode; delete det.fee_total;
+      const det=Object.assign({},payload); delete det.batch_id; delete det.fee_mode; delete det.fee_total; delete det.admission_fee; delete det.material_fee;
       await sbRpc('readmit_student',{p_roll_no:readmit.roll_no,p_new_roll_no:rollNo,p_batch_id:payload.batch_id,p_fee_mode:payload.fee_mode,p_fee_total:payload.fee_total,p_details:det});
       savedStudent=true;
+      if(payload.admission_fee!=null){ try{ await sbUpdate('students',`?id=eq.${encodeURIComponent(readmit.id)}`,{admission_fee:payload.admission_fee,material_fee:payload.material_fee}); }catch(e){ warnings.push('Admission/material fee: '+e.message); } }
       const rows=await sbSelect('students',`?id=eq.${encodeURIComponent(readmit.id)}&select=*&limit=1`);
       row=rows&&rows[0]||{id:readmit.id};
       if(rows&&rows[0])mergeStudentRow(rows[0]);
@@ -3291,16 +3625,17 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         ${contacts.length? contacts.map((c)=>`<div class="contact-list-row">
           <span class="contact-list-label">${esc(contactIconLabel(c.label))}</span>
           <a href="tel:${esc(c.phone)}" class="contact-list-phone">${esc(c.phone)}</a>
+          <span style="margin-left:auto;display:inline-flex;gap:6px;"><a class="ic-btn" href="tel:${esc(c.phone)}" title="Call" aria-label="Call">📞</a><a class="ic-btn ic-sms" href="sms:${esc(c.phone)}" title="Message" aria-label="Message">✉️</a></span>
         </div>`).join('') : '<span class="muted">No contacts on file.</span>'}
       </div>
       <div class="profile-section-title">Fee &amp; payments</div>
       <div class="profile-grid">
         <div><span class="muted">Mode</span><div>${s.fee_mode==='monthly'?'Monthly':'One-time'}</div></div>
-        <div><span class="muted">Amount</span><div>${fmtMoney(s.fee_total)}</div></div>
+        <div><span class="muted">Amount</span><div>${fmtMoney(s.fee_total)}${s.fee_mode==='monthly'?' / month':''}${(Number(s.admission_fee)||Number(s.material_fee))?`<div class="muted" style="font-size:12px;">+ Admission ${fmtMoney(s.admission_fee||0)} · Material ${fmtMoney(s.material_fee||0)}</div>`:''}</div></div>
         <div><span class="muted">Paid</span><div class="text-paid">${fmtMoney(s.fee_paid)}</div></div>
         <div><span class="muted">Balance</span><div>${due>0?`<span class="text-due">${fmtMoney(due)} due</span>${canRecordPayment?` <button class="btn btn-secondary btn-sm" style="margin-left:8px;" onclick="confirmMarkFullPaid('${escAttr(s.roll_no)}','${escAttr(s.name)}',${due})">Mark full paid</button>`:''}`:`<span class="fee-cleared-badge">⭐ Fee Cleared</span>`}${s.fee_paid>s.fee_total?`<br><span class="credit-badge">Credit: ${fmtMoney(s.fee_paid-s.fee_total)}</span>`:''}</div></div>
       </div>
-      ${monthLedgerHTML(s)}${monthlyStatusHTML(s)}
+      ${monthLedgerHTML(s)}${payHistoryHTML(s)}${monthlyStatusHTML(s)}
       ${conversionSuggestionHTML(s, batch, isAdmin)}
       ${canRecordPayment ? recordPaymentFormHTML(s.roll_no) : ''}
       ${curPays.length ? `<table class="table"><tbody>${curPays.map(payRowHTML).join('')}</tbody></table>` : '<p class="muted">No payments recorded yet.</p>'}
@@ -4265,11 +4600,11 @@ function setLeaveFilter(f){ state.leaveFilter=state.leaveFilter===f?'all':f; upd
 function leaveOutCardHTML(l){
   const st=l.students||{}, full=state.students.find(x=>x.id===l.student_id)||{}, late=overdueMins(l);
   const ph=guardianPhone(full), num=ph.length===10?'91'+ph:ph;
-  const msg=encodeURIComponent(`Dear Guardian, ${st.name||''} (${st.roll_no||''}) has not returned to the hostel yet. Please contact the hostel office.`);
+  const msg=`Dear Guardian, ${st.name||''} (${st.roll_no||''}) has not returned to the hostel yet. Please contact the hostel office.`;
   return `<div class="dues-row" style="${late?'border-color:var(--red);':''}">
     <div class="dues-main" onclick="openLeaveDetail('${escAttr(l.id)}')"><b>${esc(st.name||'')}</b><small class="muted">${esc(st.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · out ${esc(fmtDuration(l.out_at))}${l.out_by_name?' · by '+esc(l.out_by_name):''}</small>
       <div style="margin-top:4px;">${planBadge(l)}${late?` <span class="badge" style="background:var(--red-soft);color:var(--red);">⏰ ${esc(lateText(late))} late</span>`:''}</div></div>
-    <div class="dues-actions">${late&&ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a><a class="dues-btn dues-wa" target="_blank" rel="noopener" href="https://wa.me/${num}?text=${msg}">💬 WhatsApp</a>`:''}</div>
+    <div class="dues-actions">${contactIconsHTML(full,msg)}</div>
   </div>`;
 }
 function renderLeavesTab(){
@@ -4408,6 +4743,8 @@ function alertItemsRaw(){
   }
   const ids=visibleStudentIds(), byId=id=>state.students.find(x=>x.id===id)||{};
   const now=Date.now(), hrs=t=>(now-new Date(t).getTime())/3600000;
+  (state.tempGuests||[]).filter(g=>!g.left_at&&tgDays(g)<=1).forEach(g=>{const d=tgDays(g);
+    items.push({key:`guest:${g.id}:${g.stay_until}:${d<0?1:0}`,sev:d<=0?3:2,icon:'🧳',guest:true,title:`${g.name} (temporary): stay ${tgWhen(g)}`,sub:`Room ${g.room||'—'}${g.father_name?' · S/o '+g.father_name:''} — mark as left or extend`,roll:'',phone:g.mobile||'',msg:''});});
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
     items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:`Dear Guardian, ${nm} (${rl}) has not returned to the hostel in time. Please contact the hostel office.`});});
   visibleStudents().filter(s=>!s.archived).forEach(s=>{const t=trialInfo(s);if(!t||t.days>2)return;
@@ -4454,11 +4791,11 @@ async function reopenAlertKey(key){
 function alertsModalHTML(){
   const items=alertItems(), resolved=state._resolveOn?resolvedAlertItems():[], gate=state.user.role==='gatekeeper';
   const row=a=>{
-    const ph=a.phone||guardianPhone(a.stu||{}), num=ph.length===10?'91'+ph:ph, wa=ph&&a.msg?waLink(ph,a.msg):'';
-    const open=!gate&&a.roll?`onclick="openStudentProfile('${escAttr(a.roll)}')"`:'';
+    const stuObj=a.stu||(a.roll&&(state.students||[]).find(x=>x.roll_no===a.roll))||{};
+    const open=a.guest?`onclick="openTempList()"`:(!gate&&a.roll?`onclick="openStudentProfile('${escAttr(a.roll)}')"`:'');
     const resolving=state.alertResolving===a.key;
     return `<div class="dues-row" style="flex-wrap:wrap;"><div class="dues-main" ${open}><b>${a.icon} ${esc(a.title)}</b><small class="muted">${esc(a.sub)}</small></div>
-      <div class="dues-actions">${ph?`<a class="dues-btn dues-call" href="tel:+${num}">📞 Call</a>`:''}${wa?`<a class="dues-btn dues-wa" target="_blank" rel="noopener" href="${wa}">💬 WhatsApp</a>`:''}${state._resolveOn&&!resolving?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="startResolve('${escAttr(a.key)}')">✓ Resolve</button>`:''}</div>
+      <div class="dues-actions">${a.guest?callSmsHTML(a.phone,a.msg,''):contactIconsHTML(stuObj,a.msg||'',a.phone)}${state._resolveOn&&!resolving?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="startResolve('${escAttr(a.key)}')">✓ Resolve</button>`:''}</div>
       ${resolving?`<div style="flex-basis:100%;margin-top:8px;"><input id="alert-note" class="search-input" style="width:100%" maxlength="300" placeholder="Note (optional) — what was done?" onkeydown="if(event.key==='Enter')saveResolve('${escAttr(a.key)}')" />
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;">${['Guardian informed','Student returned','Extended leave','Handled','Not an issue'].map(t=>`<button class="link-btn" onclick="pickResolveNote('${t}')">${t}</button>`).join('')}</div>
         <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="saveResolve('${escAttr(a.key)}')">Save & resolve</button><button class="btn btn-ghost btn-sm" onclick="cancelResolve()">Cancel</button></div></div>`:''}
@@ -5847,15 +6184,21 @@ function monthLedger(s){
     else pool+=Number(p.amount)||0;
   });
   const now=new Date(), rows=months.map(m=>({key:m.key,label:m.label,start:m.start,paid:explicit[m.key]||0,fee}));
-  rows.forEach(r=>{ if(pool>0&&r.paid<fee){ const t=Math.min(pool,fee-r.paid); r.paid+=t; pool-=t; } });   // old/untagged payments fill the oldest gaps first
+  const extras=[]; [['admission','Admission',s.admission_fee],['material','Material',s.material_fee]].forEach(([k,lb,a])=>{ a=Number(a)||0; if(a>0) extras.push({key:k,label:lb,paid:explicit[k]||0,fee:a,extra:true,overdue:false}); });
+  extras.forEach(r=>{ if(pool>0&&r.paid<r.fee){ const t=Math.min(pool,r.fee-r.paid); r.paid+=t; pool-=t; } r.status=r.paid>=r.fee?'paid':r.paid>0?'partial':'due'; r.remaining=Math.max(0,r.fee-r.paid); });   // one-time charges are settled first
+  const adv=!!(batch&&batch.advance_last_month)&&rows.length>1;   // first + last month are collected at admission
+  if(adv){ rows[0].advance=true; rows[rows.length-1].advance=true; }
+  const fillOrder=adv?[rows[0],rows[rows.length-1]].concat(rows.slice(1,-1)):rows;
+  fillOrder.forEach(r=>{ if(pool>0&&r.paid<fee){ const t=Math.min(pool,fee-r.paid); r.paid+=t; pool-=t; } });   // old/untagged payments fill the oldest gaps first
   rows.forEach(r=>{
-    const started=r.start<=now, overdueAt=new Date(r.start.getFullYear(),r.start.getMonth(),1+MONTH_GRACE_DAYS);
+    const started=r.start<=now||!!r.advance, overdueAt=new Date(r.start.getFullYear(),r.start.getMonth(),1+MONTH_GRACE_DAYS);
     r.status=r.paid>=fee?'paid':r.paid>0?(started?'partial':'upcoming'):(started?'due':'upcoming');
-    r.overdue=r.status!=='paid'&&r.status!=='upcoming'&&now>overdueAt;
+    r.overdue=!r.advance&&r.status!=='paid'&&r.status!=='upcoming'&&now>overdueAt;
     r.remaining=Math.max(0,fee-r.paid);
   });
-  const dueRows=rows.filter(r=>r.status==='due'||r.status==='partial');
-  return {rows,fee,credit:pool,dueRows,dueAmount:dueRows.reduce((a,r)=>a+r.remaining,0),overdueRows:rows.filter(r=>r.overdue),caughtUp:dueRows.length===0};
+  const items=extras.concat(rows);
+  const dueRows=items.filter(r=>r.status==='due'||r.status==='partial');
+  return {rows,extras,items,fee,credit:pool,dueRows,dueAmount:dueRows.reduce((a,r)=>a+r.remaining,0),overdueRows:rows.filter(r=>r.overdue),caughtUp:dueRows.length===0};
 }
 function dueMonthsText(s){ const l=monthLedger(s); return l&&l.dueRows.length?l.dueRows.map(r=>r.label.split(' ')[0]).join(', '):''; }
 function monthLedgerHTML(s){
@@ -5865,7 +6208,7 @@ function monthLedgerHTML(s){
   return `<div class="card" style="margin:10px 0;"><b>📅 Monthly fee — ${paidN} of ${l.rows.length} months paid</b>
     <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">${fmtMoney(l.fee)} per month · ${l.caughtUp?'<span class="text-paid">paid up to date ✓</span>':`<span class="text-due">${fmtMoney(l.dueAmount)} due (${esc(dueMonthsText(s))})</span>`}${l.credit>0?` · ${fmtMoney(l.credit)} advance credit`:''}</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(86px,1fr));gap:6px;">
-      ${l.rows.map(r=>{const c=col[r.status];return `<div style="background:${c[0]};color:${c[1]};border-radius:10px;padding:7px 6px;text-align:center;${r.overdue?'outline:2px solid #ef4444;':''}"><div style="font-weight:800;font-size:12.5px;">${c[2]} ${esc(r.label)}</div><div style="font-size:11.5px;">${r.status==='paid'?fmtMoney(r.paid):r.paid>0?fmtMoney(r.paid)+' / '+fmtMoney(r.fee):r.status==='upcoming'?'upcoming':'due '+fmtMoney(r.fee)}</div></div>`;}).join('')}
+      ${l.items.map(r=>{const c=col[r.status];return `<div style="background:${c[0]};color:${c[1]};border-radius:10px;padding:7px 6px;text-align:center;${r.extra?'border:1px dashed currentColor;':''}${r.overdue?'outline:2px solid #ef4444;':''}"><div style="font-weight:800;font-size:12.5px;">${c[2]} ${esc(r.label)}${r.advance?' ★':''}</div><div style="font-size:11.5px;">${r.status==='paid'?fmtMoney(r.paid):r.paid>0?fmtMoney(r.paid)+' / '+fmtMoney(r.fee):r.status==='upcoming'?'upcoming':'due '+fmtMoney(r.fee)}</div></div>`;}).join('')}
     </div></div>`;
 }
 function payMonthPickerHTML(rollNo){
@@ -5873,18 +6216,19 @@ function payMonthPickerHTML(rollNo){
   const first=(l.dueRows[0]||l.rows.find(r=>r.status==='upcoming')||{}).key;
   return `<div class="form-grid"><div><b>This payment is for which month(s)?</b>
     <div class="muted" style="font-size:12px;margin:2px 0 6px;">Tick the month(s) it covers. The amount fills in automatically; you can change it.</div>
-    <div id="pay-months" style="display:flex;flex-wrap:wrap;gap:6px;">${l.rows.map(r=>`<label style="display:flex;gap:5px;align-items:center;border:1px solid var(--border);border-radius:9px;padding:6px 9px;font-size:13px;${r.status==='paid'?'opacity:.55;':''}"><input type="checkbox" style="width:auto;" data-mk="${r.key}" ${r.key===first?'checked':''} onchange="onPayMonthsChange('${escAttr(rollNo)}')" /> ${esc(r.label)} <span class="muted">${r.status==='paid'?'✓ paid':r.paid>0?'· '+fmtMoney(r.remaining)+' left':''}</span></label>`).join('')}</div></div></div>`;
+ ${l.rows.some(r=>r.advance)?'<div class="muted" style="font-size:12px;margin:-2px 0 6px;">★ = first and last month, collected at admission</div>':''}
+    <div id="pay-months" style="display:flex;flex-wrap:wrap;gap:6px;">${l.items.map(r=>`<label style="display:flex;gap:5px;align-items:center;border:1px solid var(--border);border-radius:9px;padding:6px 9px;font-size:13px;${r.status==='paid'?'opacity:.55;':''}"><input type="checkbox" style="width:auto;" data-mk="${r.key}" ${r.key===first?'checked':''} onchange="onPayMonthsChange('${escAttr(rollNo)}')" /> ${esc(r.label)} <span class="muted">${r.status==='paid'?'✓ paid':r.paid>0?'· '+fmtMoney(r.remaining)+' left':''}</span></label>`).join('')}</div></div></div>`;
 }
 function onPayMonthsChange(rollNo,force){
   const s=state.students.find(x=>x.roll_no===rollNo), l=monthLedger(s); if(!l) return;
   const ticked=[...document.querySelectorAll('#pay-months input:checked')].map(i=>i.dataset.mk);
-  const need=l.rows.filter(r=>ticked.includes(r.key)).reduce((a,r)=>a+(r.remaining||0),0);
+  const need=l.items.filter(r=>ticked.includes(r.key)).reduce((a,r)=>a+(r.remaining||0),0);
   const amt=document.getElementById('pay-amount'); if(amt&&(force||!amt.dataset.manual)&&need>0) amt.value=need;
 }
 function collectMonthAlloc(rollNo,amount){
   if(!document.getElementById('pay-months')) return {ok:true,alloc:null};
   const s=state.students.find(x=>x.roll_no===rollNo), l=monthLedger(s); if(!l) return {ok:true,alloc:null};
-  const ticked=l.rows.filter(r=>document.querySelector(`#pay-months input[data-mk="${r.key}"]`)?.checked);
+  const ticked=l.items.filter(r=>document.querySelector(`#pay-months input[data-mk="${r.key}"]`)?.checked);
   if(!ticked.length) return {ok:false,msg:'Tick the month(s) this payment is for.'};
   let left=amount; const alloc={};
   ticked.forEach((r,i)=>{ const give=i===ticked.length-1?left:Math.min(left,r.remaining>0?r.remaining:left); if(give>0){alloc[r.key]=Math.round(give*100)/100; left-=give;} });
@@ -6638,6 +6982,18 @@ async function gateLookup(code){
   const roll=String(code==null?'':code).trim();
   const seq=++gateLookupSeq;
   if(!roll){toast('Enter or scan a roll number.','error');return;}
+  if(state.user&&state.user.role==='gatekeeper'&&state._gateAll!==false){   // gatekeepers see ALL active students (no batch limit)
+    try{
+      const rows=await sbRpc('gate_lookup_all',{p_roll_no:roll});
+      if(seq!==gateLookupSeq)return;
+      const student=rows&&rows[0];
+      if(student){ buzz(student.leave_status==='out'?[40,60,40]:60); state.gateResult={found:true,student}; update(); return; }
+      buzz([20,40,20,40,20]); state.gateResult={found:false,code:roll}; update(); return;
+    }catch(e){
+      if(/could not find the function|schema cache|does not exist/i.test(e.message||'')) state._gateAll=false;   // migration-v41 not applied → old batch-wise lookup below
+      else { if(seq===gateLookupSeq){ state.gateResult=null; update(); toast('Gate lookup failed: '+e.message,'error'); } return; }
+    }
+  }
   const batchIds=gateLookupBatchIds();
   if(!batchIds.length){
     state.gateResult=null;update();
@@ -6707,7 +7063,7 @@ async function doMarkIn(rollNo){
   try{ await sbRpc('mark_leave_in', { p_roll_no: rollNo }); toast('Marked in.','success'); state._roster=null; gateLookup(rollNo); }
   catch(e){ toast(e.message,'error'); }
 }
-async function loadGatekeeperRoster(){ try{ if(!state.selectedBatchId)return [];return await sbRpc('vidya_visible_roster',{p_batch_id:state.selectedBatchId}); }catch(e){toast('Could not load the secure leave roster: '+e.message,'error');return []; } }
+async function loadGatekeeperRoster(){ try{ if(state.user&&state.user.role==='gatekeeper'&&state._gateAll!==false){ try{ return await sbRpc('gate_roster_all',{}); }catch(e0){ if(/could not find the function|schema cache|does not exist/i.test(e0.message||'')) state._gateAll=false; else throw e0; } } if(!state.selectedBatchId)return [];return await sbRpc('vidya_visible_roster',{p_batch_id:state.selectedBatchId}); }catch(e){toast('Could not load the secure leave roster: '+e.message,'error');return []; } }
 function renderGateRosterTab(){
   if (!state._roster){ loadGatekeeperRoster().then(r=>{ state._roster=r; update(); }); return `<div class="card"><p class="empty-hint">Loading…</p></div>`; }
   const rows = state._roster||[]; // returned securely prefiltered by the batch-scoped RPC
@@ -6729,6 +7085,7 @@ function loadRosterPhotos(){ /* no-op: only individual student detail may show a
 function renderModal(){
   if (!state.modal) return '';
   switch(state.modal.type){
+    case 'payMonths': return payMonthsModalHTML(state.modal);
     case 'eReceipt': return eReceiptModalHTML(state.modal);
     case 'newBook': return newBookModalHTML();
     case 'bookEligibility': return bookEligibilityModalHTML(state.modal);
@@ -6740,6 +7097,7 @@ function renderModal(){
     case 'bulkImport': return bulkImportModalHTML();
     case 'grantLeave': return grantLeaveModalHTML(state.modal.rollNo);
     case 'batches': return batchesModalHTML();
+    case 'batchEditor': return batchEditorHTML(state.modal);
     case 'staffBatches': return staffBatchesModalHTML(state.modal);
     case 'batchAssign': return batchAssignModalHTML(state.modal);
     case 'editPayment': return editPaymentModalHTML(state.modal.payment);
@@ -6753,6 +7111,8 @@ function renderModal(){
     case 'logoUpload': return logoUploadModalHTML(state.modal);
     case 'alerts': return alertsModalHTML();
     case 'advSearch': return advSearchModalHTML();
+    case 'tempGuest': return tempGuestFormHTML();
+    case 'tempList': return tempListModalHTML();
     case 'changepw': return changePasswordModalHTML();
     case 'confirm': return `<div class="modal-overlay"><div class="modal modal-sm"><p>${esc(state.modal.message)}</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-danger" onclick="runConfirmedAction()">Confirm</button></div></div></div>`;
     default: return '';
