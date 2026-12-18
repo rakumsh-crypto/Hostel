@@ -2789,16 +2789,10 @@ function fixMonthlyFees(id){
   });
 }
 function openBatchEditor(id){ state.modal={type:'batchEditor',editBatchId:id||null}; update(); setTimeout(batchFeeCalc,0); }
-function batchMonthsInput(){
-  const st=document.getElementById('batch-start')?.value, n=parseInt(document.getElementById('batch-months')?.value,10);
-  if(!n||n<1) return; if(!st){ toast('Pick the start date first.','error'); return; }
-  const d=new Date(st+'T00:00:00'), e=new Date(d.getFullYear(),d.getMonth()+Math.min(n,24)-1,1);
-  document.getElementById('batch-end').value=e.getFullYear()+'-'+String(e.getMonth()+1).padStart(2,'0')+'-01';
-  batchFeeCalc();
-}
+function batchMonthsInput(){ batchFeeCalc(); }
 function batchEditorHTML(m){
   const e=state.batches.find(x=>x.id===m.editBatchId&&!x.is_archived)||null;
-  const n=e&&e.starts_on&&e.ends_on?batchMonths(e).length:'';
+  const n=e&&e.starts_on?batchMonths(e).length:'';
   const sec=(t,sub)=>`<div class="be-sec"><b>${t}</b>${sub?`<span class="muted">${sub}</span>`:''}</div>`;
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg be-modal">
     <div class="be-head"><h3>${e?'Edit batch':'New batch'}</h3><button class="icon-btn" onclick="closeModal()" aria-label="Close">✕</button></div>
@@ -2808,11 +2802,11 @@ function batchEditorHTML(m){
       <label>Short code<input id="batch-shortcode" maxlength="12" value="${esc(e?.short_code||'')}" placeholder="e.g. SS26" /></label>
     </div>
     <div class="form-grid"><label>Description <span class="muted">(optional)</span><textarea id="batch-description" rows="2" maxlength="2000">${esc(e?.description||'')}</textarea></label></div>
-    ${sec('2 · Course duration','Choose how many months this batch runs')}
+    ${sec('2 · Course duration','Type the number of months yourself — start and end dates can be any day and never change it')}
     <div class="form-grid be-3">
-      <label>Starts in<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
-      <label>Number of months<input id="batch-months" type="number" min="1" max="24" value="${n}" oninput="batchMonthsInput()" placeholder="e.g. 6" /></label>
-      <label>Last month<input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(e?.ends_on||'')}" /></label>
+      <label>Starts on<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
+      <label>Number of months <span class="muted">(used for all fee maths)</span><input id="batch-months" type="number" min="1" max="36" value="${n}" oninput="batchMonthsInput()" placeholder="e.g. 4" /></label>
+      <label>Ends on <span class="muted">(optional, any date)</span><input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(e?.ends_on||'')}" /></label>
     </div>
     ${sec('3 · Fees','Monthly batches: type the fee per month (the total is worked out for you)')}
     <div class="form-grid be-3">
@@ -2878,11 +2872,10 @@ async function toggleBatchAdvance(id){
 }
 function batchCourseTotal(b){ const n=batchMonths(b).length; return (Number(b.monthly_fee_amount)||0)*n+(Number(b.admission_fee)||0)+(Number(b.material_fee)||0); }
 function _bf(id){ return Number(document.getElementById(id)?.value||0)||0; }
-function _bfMonths(){ return batchMonths({starts_on:document.getElementById('batch-start')?.value||null,ends_on:document.getElementById('batch-end')?.value||null}).length; }
+function _bfMonths(){ const n=parseInt(document.getElementById('batch-months')?.value,10); return batchMonths({starts_on:document.getElementById('batch-start')?.value||null,course_months:n>0?n:null,ends_on:document.getElementById('batch-end')?.value||null}).length; }
 function batchFeeCalc(){
   const n=_bfMonths(), m=_bf('batch-monthly'), a=_bf('batch-adm'), t=_bf('batch-mat');
   const el=document.getElementById('batch-fee-sum'), tot=document.getElementById('batch-total');
-  const mi=document.getElementById('batch-months'); if(mi&&document.activeElement!==mi) mi.value=(document.getElementById('batch-start')?.value&&document.getElementById('batch-end')?.value)?n:'';
   if(!el) return;
   if(!document.getElementById('batch-start')?.value){ el.textContent='Set the start date to see the course total.'; return; }
   const total=m*n+a+t; el.innerHTML=`${n} month${n===1?'':'s'} × ${fmtMoney(m)} + ${fmtMoney(a)} + ${fmtMoney(t)} = <b>${fmtMoney(total)}</b>`;
@@ -2911,13 +2904,13 @@ async function saveBatch(){
   const details={name,short_code,monthly_fee_amount,onetime_fee_amount,starts_on,ends_on,description,is_active};
   const admission_fee=_bf('batch-adm'), material_fee=_bf('batch-mat');
   if(admission_fee<0||material_fee<0){toast('Fees cannot be negative.','error');return;}
-  const withFees=Object.assign({},details,{admission_fee,material_fee,advance_last_month:!!document.getElementById('batch-adv')?.checked});
+  const cmv=parseInt(document.getElementById('batch-months')?.value,10); const withFees=Object.assign({},details,{course_months:cmv>0?cmv:null,admission_fee,material_fee,advance_last_month:!!document.getElementById('batch-adv')?.checked});
   const doSave=d=>state.modal.editBatchId?sbUpdate('batches',`?id=eq.${encodeURIComponent(state.modal.editBatchId)}`,d):sbInsert('batches',d);
   try{
     if(state._feeCols===false){ if(admission_fee||material_fee) toast('Admission/material fees were NOT saved — run migration-v42.sql first.','error'); await doSave(details); }
     else{
       try{ await doSave(withFees); }
-      catch(e1){ if(/admission_fee|material_fee|schema cache|column/i.test(e1.message||'')){ await doSave(details); if(admission_fee||material_fee) toast('Saved, but admission/material fees were NOT stored — run migration-v42.sql first.','error'); } else throw e1; }
+      catch(e1){ if(/admission_fee|material_fee|schema cache|column/i.test(e1.message||'')){ await doSave(details); if(admission_fee||material_fee||cmv>0) toast('Saved, but the months / admission / material fees were NOT stored — run migration-v42.sql first.','error'); } else throw e1; }
     }
     state.modal=null;
     await loadBatches();chooseInitialBatch();update();toast('Batch saved.','success');
@@ -6153,9 +6146,13 @@ function monthlyStatusFor(studentId){
 const MONTH_GRACE_DAYS=10;   // a month counts as OVERDUE this many days after it starts
 function batchMonths(b){
   if(!b||!b.starts_on) return [];
-  const st=new Date(b.starts_on+'T00:00:00'); let en=b.ends_on?new Date(b.ends_on+'T00:00:00'):new Date(st.getFullYear(),st.getMonth()+5,1);
+  const st=new Date(b.starts_on+'T00:00:00'); const cm=parseInt(b.course_months,10);
+  let count;
+  if(cm>0) count=Math.min(cm,36);   // the number typed by the admin always wins
+  else { const en=b.ends_on?new Date(b.ends_on+'T00:00:00'):new Date(st.getFullYear(),st.getMonth()+5,1);
+    count=Math.min(36,Math.max(1,(en.getFullYear()-st.getFullYear())*12+en.getMonth()-st.getMonth()+1)); }
   const out=[]; let y=st.getFullYear(), m=st.getMonth();
-  while((y<en.getFullYear()||(y===en.getFullYear()&&m<=en.getMonth()))&&out.length<24){
+  for(let k=0;k<count;k++){
     const d=new Date(y,m,1);
     out.push({key:`${y}-${String(m+1).padStart(2,'0')}`,start:d,label:d.toLocaleDateString('en-GB',{month:'short'})+' '+String(y).slice(2)});
     m++; if(m>11){m=0;y++;}
