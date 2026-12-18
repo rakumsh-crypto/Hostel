@@ -917,6 +917,7 @@ function studentBatchLabels(s){ return memberBatchIds(s).map(id=>batchName(id)).
 function batchPills(s){ return memberBatchIds(s).map(id=>`<span class="batch-pill">${esc(batchName(id))}${primaryBatchId(s)===id?' ★':''}</span>`).join(''); }
 function renderBatchSelector(){
   if (!state.user || state.view!=='app') return '';
+  if (state.user.role==='gatekeeper' && state._gateAll!==false) return '';   // gatekeepers work across ALL batches
   const list=availableBatches();
   if(state.user.role!=='admin' && !list.length) return '<span class="badge badge-student_archive">No batches assigned</span>';
   return `<select class="select-sm batch-selector" title="Filter students by batch" aria-label="Batch filter" onchange="setSelectedBatch(this.value)">
@@ -7076,7 +7077,16 @@ function renderGateShell(){
   </div>${renderModal()}${renderToast()}${renderLightbox()}`;
 }
 function setGateTab(tab){ if (state.gateTab==='gate' && state.scanning) stopCamera(); state.gateTab=tab; state.scanning=false; state.gateResult=null; update(); }
+function gateChoicesHTML(g){
+  return `<div class="card"><h3 style="margin-bottom:4px;">${g.choices.length} students match "${esc(g.code)}"</h3><p class="muted" style="margin:0 0 10px;font-size:13px;">Tap the right one.</p>
+    <div class="dues-list">${g.choices.map(c=>`<div class="dues-row" style="cursor:pointer;grid-template-columns:44px 1fr auto;align-items:center;" onclick="gateLookup('${escAttr(c.roll_no)}')">
+      <div class="sc-avatar" style="background:${avatarColor(c.name)};width:44px;height:44px;">${esc(initials(c.name))}</div>
+      <div class="dues-main"><b>${esc(c.name)}</b><small class="mono muted">${esc(c.roll_no)}</small></div>
+      <span class="out-pill" style="background:${c.leave_status==='out'?'var(--red-soft)':'var(--amber-soft)'};color:${c.leave_status==='out'?'var(--red)':'var(--amber)'};${c.leave_status==='none'?'display:none;':''}">${c.leave_status==='out'?'OUT':'Pass'}</span></div>`).join('')}</div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="state.gateResult=null;update()">← Back</button></div></div>`;
+}
 function renderGateTab(){
+  if (state.gateResult&&state.gateResult.choices) return gateChoicesHTML(state.gateResult);
   if (state.gateResult) return state.gateResult.found ? renderGateResultCard(state.gateResult.student) : renderNotFoundCard(state.gateResult.code);
   if (state.scanning){
     return `<div class="scan-panel"><div class="scan-frame"><div id="qr-reader"></div><div class="frame-corners"></div></div>
@@ -7116,6 +7126,18 @@ async function gateLookup(code){
   const roll=gateExpandRoll(code==null?'':code);
   const seq=++gateLookupSeq;
   if(!roll){toast('Enter or scan a roll number.','error');return;}
+  if(state.user&&state.user.role==='gatekeeper'&&state._gateAll!==false&&state._gateFind!==false&&/^\d{1,9}$/.test(String(code==null?'':code).trim())){   // number only → search every batch
+    try{
+      const found=await sbRpc('gate_find',{p_q:String(code).trim()});
+      if(seq!==gateLookupSeq)return;
+      if(found&&found.length===1){ rememberRollPrefix(found[0].roll_no); buzz(found[0].leave_status==='out'?[40,60,40]:60); state.gateResult={found:true,student:found[0]}; update(); return; }
+      if(found&&found.length>1){ buzz([30,30]); state.gateResult={choices:found,code:String(code).trim()}; update(); return; }
+      buzz([20,40,20,40,20]); state.gateResult={found:false,code:String(code).trim()}; update(); return;
+    }catch(e){
+      if(/could not find the function|schema cache|does not exist/i.test(e.message||'')) state._gateFind=false;   // migration-v43 missing → prefix guess below
+      else { if(seq===gateLookupSeq){ state.gateResult=null; update(); toast('Gate lookup failed: '+e.message,'error'); } return; }
+    }
+  }
   if(state.user&&state.user.role==='gatekeeper'&&state._gateAll!==false){   // gatekeepers see ALL active students (no batch limit)
     try{
       const rows=await sbRpc('gate_lookup_all',{p_roll_no:roll});
