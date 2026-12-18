@@ -4790,6 +4790,8 @@ function alertItemsRaw(){
   }
   const ids=visibleStudentIds(), byId=id=>state.students.find(x=>x.id===id)||{};
   const now=Date.now(), hrs=t=>(now-new Date(t).getTime())/3600000;
+  if(state.user&&state.user.role==='admin'&&oneTimeDeadlinePassed()){ const cp=convPlan(), n=cp.convert.length+cp.verify.length;
+    if(n) items.push({key:`onetimeconv:${state.onetimeConversionDeadline}:${n}`,sev:2,icon:'💳',conv:true,title:`${n} one-time student${n===1?'':'s'} still unpaid after the last date`,sub:'Review & move them to Monthly (Staff → Fee settings)',roll:'',phone:'',msg:''}); }
   (state.tempGuests||[]).filter(g=>!g.left_at&&tgDays(g)<=1).forEach(g=>{const d=tgDays(g);
     items.push({key:`guest:${g.id}:${g.stay_until}:${d<0?1:0}`,sev:d<=0?3:2,icon:'🧳',guest:true,title:`${g.name} (temporary): stay ${tgWhen(g)}`,sub:`Room ${g.room||'—'}${g.father_name?' · S/o '+g.father_name:''} — mark as left or extend`,roll:'',phone:g.mobile||'',msg:''});});
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
@@ -4839,7 +4841,7 @@ function alertsModalHTML(){
   const items=alertItems(), resolved=state._resolveOn?resolvedAlertItems():[], gate=state.user.role==='gatekeeper';
   const row=a=>{
     const stuObj=a.stu||(a.roll&&(state.students||[]).find(x=>x.roll_no===a.roll))||{};
-    const open=a.guest?`onclick="openTempList()"`:(!gate&&a.roll?`onclick="openStudentProfile('${escAttr(a.roll)}')"`:'');
+    const open=a.conv?`onclick="closeModal();openConvDue()"`:a.guest?`onclick="openTempList()"`:(!gate&&a.roll?`onclick="openStudentProfile('${escAttr(a.roll)}')"`:'');
     const resolving=state.alertResolving===a.key;
     return `<div class="dues-row" style="flex-wrap:wrap;"><div class="dues-main" ${open}><b>${a.icon} ${esc(a.title)}</b><small class="muted">${esc(a.sub)}</small></div>
       <div class="dues-actions">${a.guest?callSmsHTML(a.phone,a.msg,''):contactIconsHTML(stuObj,a.msg||'',a.phone)}${state._resolveOn&&!resolving?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="startResolve('${escAttr(a.key)}')">✓ Resolve</button>`:''}</div>
@@ -6164,6 +6166,65 @@ async function removeHostelLogo(){
     update();
   });
 }
+/* ===== One-time last date passed → unpaid one-time students move to Monthly (admin reviews first) ===== */
+function oneTimeDeadlinePassed(){ return !!state.onetimeConversionDeadline && localDateStr()>state.onetimeConversionDeadline; }
+function convPlan(){
+  const g={convert:[],verify:[],skipped:[]};
+  if(!oneTimeDeadlinePassed()) return g;
+  (state.students||[]).filter(x=>!x.archived&&x.fee_mode!=='monthly').forEach(st=>{
+    const b=state.batches.find(x=>x.id===st.batch_id); const price=Number(st.fee_total)||0, paid=Number(st.fee_paid)||0;
+    if(!b||price<=0||paid>=price) return;
+    const mo=Number(b.monthly_fee_amount)||0, N=batchMonths(b).length;
+    if(mo<=0||!N){ g.skipped.push({st,b,why:'batch has no monthly fee or start date'}); return; }
+    const adm=Number(b.admission_fee)||0, mat=Number(b.material_fee)||0, newTotal=mo*N+adm+mat, row={st,b,paid,price,newTotal,owes:Math.max(0,newTotal-paid),adm,mat,mo};
+    if(adm>0&&paid>=price-adm) g.verify.push(Object.assign(row,{oldPrice:price-adm}));   // paid the no-admission price → maybe an old student
+    else g.convert.push(row);
+  });
+  return g;
+}
+function oneTimePastDueCardHTML(){
+  if(!oneTimeDeadlinePassed()) return state.onetimeConversionDeadline?`<p class="muted" style="margin-top:10px;font-size:12.5px;">One-time last date is ${esc(fmtShortDate(state.onetimeConversionDeadline))}. After it passes, unpaid one-time students will be listed here to move to Monthly.</p>`:'';
+  const g=convPlan(), n=g.convert.length+g.verify.length;
+  return `<div style="margin-top:12px;padding:12px;border-radius:12px;background:${n?'#fffbeb':'#ecfdf5'};border:1px solid ${n?'#fde68a':'#a7f3d0'};">
+    <b>${n?`⏰ One-time last date (${esc(fmtShortDate(state.onetimeConversionDeadline))}) has passed — ${n} student${n===1?'':'s'} still unpaid`:'✓ Nobody is waiting to be converted'}</b>
+    ${n?`<div class="muted" style="font-size:12.5px;margin:4px 0 8px;">${g.convert.length} to move to Monthly · ${g.verify.length} to verify (may be old students)</div><button class="btn btn-primary btn-sm" onclick="openConvDue()">Review &amp; convert</button>`:''}</div>`;
+}
+function openConvDue(){
+  if(state.user.role!=='admin'){ toast('Only an admin can do this.','error'); return; }
+  if(state._feeCols!==true){ toast('Run migration-v42.sql first.','error'); return; }
+  state.modal={type:'convDue'}; update();
+}
+function convDueModalHTML(){
+  const g=convPlan(); const row=(x,extra)=>`<tr><td>${esc(x.st.name)} <span class="mono muted">${esc(x.st.roll_no)}</span><div class="muted" style="font-size:11.5px;">${esc(x.b.short_code||x.b.name)}</div></td><td>${fmtMoney(x.paid)} <span class="muted">of ${fmtMoney(x.price)}</span></td><td>${extra}</td></tr>`;
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg be-modal">
+    <div class="be-head"><h3>One-time → Monthly</h3><button class="icon-btn" onclick="closeModal()" aria-label="Close">✕</button></div>
+    <p class="muted" style="margin:4px 0 10px;">The one-time last date (${esc(fmtShortDate(state.onetimeConversionDeadline))}) has passed. Converting sets the batch's monthly fee, admission and material; what they already paid is kept, and the rest becomes their balance.</p>
+    <div class="card" style="margin:8px 0;"><b>➡ ${g.convert.length} to move to Monthly</b>
+      ${g.convert.length?`<details class="fold" open><summary>Show list</summary><div style="overflow-x:auto;"><table class="table"><thead><tr><th>Student</th><th>Paid</th><th>Will owe</th></tr></thead><tbody>${g.convert.map(x=>row(x,`<b class="text-due">${fmtMoney(x.owes)}</b> <span class="muted">of ${fmtMoney(x.newTotal)}</span>`)).join('')}</tbody></table></div></details>
+      <button class="btn btn-primary" id="conv-go" style="margin-top:8px;" onclick="applyConvAll()">Convert these ${g.convert.length} to Monthly</button>`:'<div class="muted">None.</div>'}</div>
+    <div class="card" style="margin:8px 0;${g.verify.length?'border-color:#fde68a;background:#fffbeb;':''}"><b>🔎 ${g.verify.length} to verify — paid almost the full amount (maybe old students)</b>
+      <div class="muted" style="font-size:12px;">They paid at least the price without the ${fmtMoney((g.verify[0]||{}).adm||0)} admission fee. Old student = admission waived → treated as fully paid.</div>
+      ${g.verify.length?`<div style="overflow-x:auto;"><table class="table"><thead><tr><th>Student</th><th>Paid</th><th>Decide</th></tr></thead><tbody>${g.verify.map(x=>row(x,`<button class="icon-btn" onclick="convOne('${escAttr(x.st.id)}','old')">✓ Old student (fully paid)</button> <button class="icon-btn" onclick="convOne('${escAttr(x.st.id)}','monthly')">→ Monthly (owes ${fmtMoney(x.owes)})</button>`)).join('')}</tbody></table></div>`:''}</div>
+    ${g.skipped.length?`<p class="muted" style="font-size:12px;">${g.skipped.length} student(s) skipped — their batch has no monthly fee or start date: ${esc(g.skipped.slice(0,5).map(x=>x.st.roll_no).join(', '))}</p>`:''}
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Close</button></div></div></div>`;
+}
+async function _convApply(x,kind){
+  const upd=kind==='old'?{fee_total:x.oldPrice}:{fee_mode:'monthly',fee_total:x.mo,admission_fee:x.adm,material_fee:x.mat};
+  const r=await sbUpdate('students',`?id=eq.${encodeURIComponent(x.st.id)}`,upd);
+  if(!Array.isArray(r)||!r.length) throw new Error('not saved');
+}
+async function convOne(id,kind){
+  if(state.user.role!=='admin') return; const x=convPlan().verify.find(v=>v.st.id===id); if(!x) return;
+  try{ await _convApply(x,kind); await loadStudents(); await loadMonthPay(); update(); toast(kind==='old'?`${x.st.name} marked as old student (fully paid).`:`${x.st.name} moved to Monthly.`,'success'); }
+  catch(e){ toast('Could not save: '+e.message,'error'); }
+}
+async function applyConvAll(){
+  if(state.user.role!=='admin') return; const list=convPlan().convert; const btn=document.getElementById('conv-go'); if(btn) btn.disabled=true;
+  let done=0; const failed=[];
+  for(let i=0;i<list.length;i++){ if(btn) btn.textContent=`Converting ${i+1} of ${list.length}…`; try{ await _convApply(list[i],'monthly'); done++; }catch(e){ failed.push(list[i].st.roll_no); } }
+  try{ await loadStudents(); await loadMonthPay(); }catch(e){}
+  update(); toast(`${done} moved to Monthly${failed.length?`, ${failed.length} failed (${failed.slice(0,5).join(', ')})`:''}.`,failed.length?'error':'success');
+}
 async function loadFeeSettingDates(){
   try{
     const rows = await sbSelect('app_settings', '?key=in.(monthly_due_date,onetime_conversion_deadline)&select=key,value');
@@ -6246,7 +6307,12 @@ function monthLedger(s){
   rows.forEach(r=>{
     const started=r.start<=now||!!r.advance, overdueAt=new Date(r.start.getFullYear(),r.start.getMonth(),1+MONTH_GRACE_DAYS);
     r.status=r.paid>=fee?'paid':r.paid>0?(started?'partial':'upcoming'):(started?'due':'upcoming');
-    r.overdue=!r.advance&&r.status!=='paid'&&r.status!=='upcoming'&&now>overdueAt;
+    let od=now>overdueAt;
+    if(state.monthlyDueDate){   // Staff → Fee settings "Monthly fee due date": earlier months are overdue; this cycle's month after that date
+      const dd=new Date(state.monthlyDueDate+'T23:59:59'), dm=new Date(dd.getFullYear(),dd.getMonth(),1);
+      od=r.start<dm||(r.start.getTime()===dm.getTime()&&now>dd);
+    }
+    r.overdue=!r.advance&&r.status!=='paid'&&r.status!=='upcoming'&&od;
     r.remaining=Math.max(0,fee-r.paid);
   });
   const items=extras.concat(rows);
@@ -6457,17 +6523,18 @@ function renderStaffTab(){
     <h3>Fee settings</h3>
     <div class="form-grid two-col">
       <div>
-        <label>Monthly fee due date</label>
+        <label>Monthly fee due date <span class="muted">— last day to pay this month's fee; unpaid after this = overdue</span></label>
         <input type="date" id="monthly-due-date-input" value="${state.monthlyDueDate||''}" />
         
       </div>
       <div>
-        <label>One-time conversion deadline</label>
+        <label>One-time last date <span class="muted">— after this date, one-time students who haven't paid in full move to Monthly (you review &amp; confirm)</span></label>
         <input type="date" id="onetime-deadline-input" value="${state.onetimeConversionDeadline||''}" />
         
       </div>
     </div>
     <button class="btn btn-secondary" style="margin-top:12px;" onclick="saveFeeSettingDates()">Save dates</button>
+    ${oneTimePastDueCardHTML()}
   </div>
   <div class="card no-pad"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Permissions (accountants only)</th><th>Batch access</th><th>Status</th><th></th></tr></thead>
     <tbody>${state.accounts.map(renderAccountRow).join('')}</tbody></table></div>`;
@@ -6687,7 +6754,7 @@ function setAccTab(tab){
 }
 function renderManualEntry(){
   return `<div class="manual-entry"><p class="muted">Manual roll number</p>
-    <div class="manual-row"><input id="manual-roll" class="manual-input mono" placeholder="e.g. BCA2024015" onkeydown="if(event.key==='Enter') submitManualLookup()" />
+    <div class="manual-row"><input id="manual-roll" class="manual-input mono" placeholder="Type 567 or VGA567" inputmode="text" autocomplete="off" onkeydown="if(event.key==='Enter') submitManualLookup()" />
     <button class="btn btn-secondary" onclick="submitManualLookup()">Look up</button></div>
     <div class="manual-row" style="margin-top:8px"><button class="btn btn-secondary" style="flex:1" onclick="photoScan('main')">📷 Scan from a photo (sharper)</button></div>
     <p class="muted" style="font-size:12px;margin-top:6px">Tip: typing just the number (e.g. 502) works.</p></div>`;
@@ -7032,8 +7099,21 @@ function gateLookupBatchIds(){
   if(state.user&&state.user.role==='admin'&&!ordered.length) return state.batches.map(b=>b.id);
   return ordered;
 }
+/* Gatekeeper can type just the number (567 → VGA567). Prefix comes from the roster / last result / saved / default. */
+function gateExpandRoll(v){
+  v=String(v||'').trim(); if(!/^\d{1,6}$/.test(v)) return v;
+  const rows=(state._roster||[]).map(r=>String(r.roll_no||'')).filter(Boolean);
+  const num=parseInt(v,10);
+  const hit=rows.find(r=>{ const m=/^([A-Za-z]+)0*(\d+)$/.exec(r); return m&&parseInt(m[2],10)===num; });   // exact roll in roster (handles leading zeros)
+  if(hit) return hit;
+  const cnt={}; rows.forEach(r=>{ const m=/^([A-Za-z]+)\d+$/.exec(r); if(m){ const k=m[1].toUpperCase(); cnt[k]=(cnt[k]||0)+1; } });
+  let pre=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0]||state._rollPrefix||'';
+  if(!pre){ try{ pre=localStorage.getItem('hostel_roll_prefix')||''; }catch(e){} }
+  return (pre||'VGA')+v;
+}
+function rememberRollPrefix(roll){ const m=/^([A-Za-z]+)\d+$/.exec(String(roll||'')); if(m){ state._rollPrefix=m[1].toUpperCase(); try{ localStorage.setItem('hostel_roll_prefix',state._rollPrefix); }catch(e){} } }
 async function gateLookup(code){
-  const roll=String(code==null?'':code).trim();
+  const roll=gateExpandRoll(code==null?'':code);
   const seq=++gateLookupSeq;
   if(!roll){toast('Enter or scan a roll number.','error');return;}
   if(state.user&&state.user.role==='gatekeeper'&&state._gateAll!==false){   // gatekeepers see ALL active students (no batch limit)
@@ -7041,7 +7121,7 @@ async function gateLookup(code){
       const rows=await sbRpc('gate_lookup_all',{p_roll_no:roll});
       if(seq!==gateLookupSeq)return;
       const student=rows&&rows[0];
-      if(student){ buzz(student.leave_status==='out'?[40,60,40]:60); state.gateResult={found:true,student}; update(); return; }
+      if(student){ rememberRollPrefix(student.roll_no); buzz(student.leave_status==='out'?[40,60,40]:60); state.gateResult={found:true,student}; update(); return; }
       buzz([20,40,20,40,20]); state.gateResult={found:false,code:roll}; update(); return;
     }catch(e){
       if(/could not find the function|schema cache|does not exist/i.test(e.message||'')) state._gateAll=false;   // migration-v41 not applied → old batch-wise lookup below
@@ -7063,7 +7143,7 @@ async function gateLookup(code){
       verified=true;
       const student=rows&&rows[0];
       if(student){
-        buzz(student.leave_status==='out'?[40,60,40]:60);
+        rememberRollPrefix(student.roll_no);buzz(student.leave_status==='out'?[40,60,40]:60);
         state.gateResult={found:true,student};
         update();
         return;
@@ -7141,6 +7221,7 @@ function renderModal(){
   switch(state.modal.type){
     case 'payMonths': return payMonthsModalHTML(state.modal);
     case 'feeFix': return feeFixModalHTML(state.modal);
+    case 'convDue': return convDueModalHTML();
     case 'eReceipt': return eReceiptModalHTML(state.modal);
     case 'newBook': return newBookModalHTML();
     case 'bookEligibility': return bookEligibilityModalHTML(state.modal);
