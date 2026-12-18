@@ -1241,7 +1241,7 @@ function tempListModalHTML(){
       <div class="tg-av" data-path="${escAttr(g.photo_path||'')}" style="width:44px;height:44px;border-radius:50%;flex:none;background:${avatarColor(g.name)};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;background-size:cover;background-position:center;">${esc(initials(g.name))}</div>
       <div class="dues-main"><b>${esc(g.name)}</b><small class="muted">${g.father_name?'S/o '+esc(g.father_name)+' · ':''}Room ${esc(g.room||'—')}${ph?' · '+esc(ph):''}</small>
         <small style="${bad?'color:var(--red);font-weight:700;':'color:var(--muted);'}">${g.left_at?'Left '+esc(fmtTime(g.left_at)):'Until '+esc(fmtShortDate(g.stay_until))+' — '+esc(tgWhen(g))}</small></div>
-      <div class="dues-actions">${ph&&!g.left_at?callSmsHTML(ph,'',''):''}
+      <div class="dues-actions">${ph&&!g.left_at?callSmsHTML(ph,vgMsg('guest',{},{name:g.name,date:fmtShortDate(g.stay_until)}).guardian,''):''}
         ${!g.left_at?`<button class="dues-btn" onclick="tgCheckout('${escAttr(g.id)}','${escAttr(g.name)}')">✓ Left</button>`:''}
         ${isAdmin&&!g.left_at?`<input type="date" id="tg-ext-${escAttr(g.id)}" min="${dateStrPlus(1)}" style="max-width:135px;" /><button class="dues-btn" onclick="tgExtend('${escAttr(g.id)}')">Extend</button>`:''}
         ${isAdmin?`<button class="dues-btn" style="color:var(--red);" onclick="tgDelete('${escAttr(g.id)}','${escAttr(g.name)}')">🗑</button>`:''}</div></div>`; };
@@ -2086,6 +2086,22 @@ function renderMissingTab(){
 /* ============================================================
    DUES LIST — all unpaid-fee students with one-tap call / WhatsApp to the guardian.
    ============================================================ */
+/* ===== Standard bilingual messages (Hindi + English). Hindi wording follows the student's gender. ===== */
+function hiForms(st){ const g=st&&st.gender; return g==='female'?{your:'आपकी',son:'पुत्री',aya:'आई'}:g==='male'?{your:'आपका',son:'पुत्र',aya:'आया'}:{your:'आपका',son:'विद्यार्थी',aya:'आया'}; }
+function vgMsg(kind,st,o){
+  st=st||{}; o=o||{}; const f=hiForms(st), nm=o.name||st.name||'', roll=o.roll||st.roll_no||'';
+  const rs=roll?` (रोल नं. ${roll})`:'', re_=roll?` (Roll No. ${roll})`:'';
+  if(kind==='overdue') return {
+    guardian:`विद्या ग्राम हॉस्टल की ओर से नमस्कार। ${f.your} ${f.son} ${nm}${rs} निर्धारित समय तक हॉस्टल वापस नहीं ${f.aya} है। कृपया शीघ्र हॉस्टल कार्यालय से संपर्क करें। धन्यवाद।\n\nGreetings from Vidya Gram Hostel. Your ward ${nm}${re_} has not returned to the hostel by the permitted time. Kindly contact the hostel office at the earliest. Thank you.`,
+    student:`विद्या ग्राम हॉस्टल: ${nm}, आप निर्धारित समय पर वापस नहीं आए हैं। कृपया तुरंत हॉस्टल कार्यालय से संपर्क करें।\n\nVidya Gram Hostel: ${nm}, you have not returned by the permitted time. Please contact the hostel office immediately.`};
+  if(kind==='fee'){ const mh=o.months?` (${o.months})`:'', me=o.months?` (${o.months})`:''; return {
+    guardian:`विद्या ग्राम हॉस्टल की ओर से नमस्कार। ${nm}${rs} की हॉस्टल फीस ${o.amount} बकाया है${mh}। कृपया शीघ्र भुगतान करें। धन्यवाद।\n\nGreetings from Vidya Gram Hostel. A fee of ${o.amount} is pending for ${nm}${re_}${me}. Kindly make the payment at the earliest. Thank you.`,
+    student:`विद्या ग्राम हॉस्टल: ${nm}, आपकी ${o.amount} फीस बकाया है${mh}। कृपया शीघ्र जमा करें।\n\nVidya Gram Hostel: ${nm}, your fee of ${o.amount} is pending${me}. Please pay at the earliest.`}; }
+  if(kind==='trial'){ const t={ hi:`विद्या ग्राम हॉस्टल: ${nm} का अस्थायी प्रवास ${o.date} को समाप्त हो रहा है। कृपया हॉस्टल कार्यालय से संपर्क करें।`, en:`Vidya Gram Hostel: The temporary stay of ${nm} ends on ${o.date}. Please contact the hostel office.` };
+    const m=t.hi+'\n\n'+t.en; return {guardian:m,student:m}; }
+  if(kind==='guest'){ const m=`विद्या ग्राम हॉस्टल: ${nm} का प्रवास ${o.date} को समाप्त हो रहा है। कृपया हॉस्टल कार्यालय से संपर्क करें।\n\nVidya Gram Hostel: The stay of ${nm} ends on ${o.date}. Please contact the hostel office.`; return {guardian:m,student:m}; }
+  return {guardian:'',student:''};
+}
 function phoneNum(ph){ ph=String(ph||'').replace(/\D/g,''); return ph.length===10?'91'+ph:ph; }
 function studentPhone(st){
   const cs=parseContacts(st&&st.contacts).filter(c=>validPhone(c.phone));
@@ -2100,8 +2116,9 @@ function callSmsHTML(ph,msg,who){
 /* student's own number + guardian number (deduplicated); guardianOverride lets alerts pass a known guardian phone */
 function contactIconsHTML(st,msg,guardianOverride){
   st=st||{}; const sp=studentPhone(st), gp=String(guardianOverride||'').replace(/\D/g,'')||guardianPhone(st);
-  if(sp&&gp&&phoneNum(sp)===phoneNum(gp)) return callSmsHTML(gp,msg,'Guardian');
-  return callSmsHTML(sp,(msg||'').replace(/^Dear Guardian, /,'Hello '),'Student')+callSmsHTML(gp,msg,'Guardian');
+  const mg=(msg&&typeof msg==='object')?msg.guardian:msg, ms=(msg&&typeof msg==='object')?msg.student:msg;
+  if(sp&&gp&&phoneNum(sp)===phoneNum(gp)) return callSmsHTML(gp,mg,'Guardian');
+  return callSmsHTML(sp,ms,'Student')+callSmsHTML(gp,mg,'Guardian');
 }
 function guardianPhone(st){
   const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone));
@@ -2131,7 +2148,7 @@ function renderDuesTab(){
       <button class="btn btn-secondary btn-sm" onclick="exportDues()">Download list</button>
     </div>
     ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due,months})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
-      const msg=`Dear Guardian, the hostel fee of ${s.name} (${s.roll_no}) has ${fmtMoney(due)} pending${months?' ('+months+')':''}. Kindly pay at the earliest. Thank you.`;
+      const msg=vgMsg('fee',s,{amount:fmtMoney(due),months});
       return `<div class="dues-row">
         <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}${months?' · due: '+esc(months):''}</small></div>
         <div class="dues-amt">${fmtMoney(due)}</div>
@@ -4648,7 +4665,7 @@ function setLeaveFilter(f){ state.leaveFilter=state.leaveFilter===f?'all':f; upd
 function leaveOutCardHTML(l){
   const st=l.students||{}, full=state.students.find(x=>x.id===l.student_id)||{}, late=overdueMins(l);
   const ph=guardianPhone(full), num=ph.length===10?'91'+ph:ph;
-  const msg=`Dear Guardian, ${st.name||''} (${st.roll_no||''}) has not returned to the hostel yet. Please contact the hostel office.`;
+  const msg=vgMsg('overdue',full,{name:st.name,roll:st.roll_no});
   return `<div class="dues-row" style="${late?'border-color:var(--red);':''}">
     <div class="dues-main" onclick="openLeaveDetail('${escAttr(l.id)}')"><b>${esc(st.name||'')}</b><small class="muted">${esc(st.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · out ${esc(fmtDuration(l.out_at))}${l.out_by_name?' · by '+esc(l.out_by_name):''}</small>
       <div style="margin-top:4px;">${planBadge(l)}${late?` <span class="badge" style="background:var(--red-soft);color:var(--red);">⏰ ${esc(lateText(late))} late</span>`:''}</div></div>
@@ -4786,7 +4803,7 @@ function alertItemsRaw(){
   if(!state.user||isAttendanceOnly())return [];
   const items=[];
   if(state.user.role==='gatekeeper'){
-    (state._gateAlerts||[]).forEach(g=>items.push({key:'overdue:'+g.leave_id,sev:3,icon:'⏰',title:`${g.name} is ${lateText(g.late_minutes)} late`,sub:`${g.roll_no} · Room ${g.room||'—'} · out ${fmtDuration(g.out_at)}`,roll:g.roll_no,phone:g.guardian_phone||'',msg:`Dear Guardian, ${g.name} (${g.roll_no}) has not returned to the hostel in time. Please contact the hostel office.`}));
+    (state._gateAlerts||[]).forEach(g=>items.push({key:'overdue:'+g.leave_id,sev:3,icon:'⏰',title:`${g.name} is ${lateText(g.late_minutes)} late`,sub:`${g.roll_no} · Room ${g.room||'—'} · out ${fmtDuration(g.out_at)}`,roll:g.roll_no,phone:g.guardian_phone||'',msg:vgMsg('overdue',{},{name:g.name,roll:g.roll_no})}));
     return items;
   }
   const ids=visibleStudentIds(), byId=id=>state.students.find(x=>x.id===id)||{};
@@ -4794,11 +4811,11 @@ function alertItemsRaw(){
   if(state.user&&state.user.role==='admin'&&oneTimeDeadlinePassed()){ const cp=convPlan(), n=cp.convert.length+cp.verify.length;
     if(n) items.push({key:`onetimeconv:${state.onetimeConversionDeadline}:${n}`,sev:2,icon:'💳',conv:true,title:`${n} one-time student${n===1?'':'s'} still unpaid after the last date`,sub:'Review & move them to Monthly (Staff → Fee settings)',roll:'',phone:'',msg:''}); }
   (state.tempGuests||[]).filter(g=>!g.left_at&&tgDays(g)<=1).forEach(g=>{const d=tgDays(g);
-    items.push({key:`guest:${g.id}:${g.stay_until}:${d<0?1:0}`,sev:d<=0?3:2,icon:'🧳',guest:true,title:`${g.name} (temporary): stay ${tgWhen(g)}`,sub:`Room ${g.room||'—'}${g.father_name?' · S/o '+g.father_name:''} — mark as left or extend`,roll:'',phone:g.mobile||'',msg:''});});
+    items.push({key:`guest:${g.id}:${g.stay_until}:${d<0?1:0}`,sev:d<=0?3:2,icon:'🧳',guest:true,title:`${g.name} (temporary): stay ${tgWhen(g)}`,sub:`Room ${g.room||'—'}${g.father_name?' · S/o '+g.father_name:''} — mark as left or extend`,roll:'',phone:g.mobile||'',msg:vgMsg('guest',{},{name:g.name,date:fmtShortDate(g.stay_until)}).guardian});});
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
-    items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:`Dear Guardian, ${nm} (${rl}) has not returned to the hostel in time. Please contact the hostel office.`});});
+    items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:vgMsg('overdue',f,{name:nm,roll:rl})});});
   visibleStudents().filter(s=>!s.archived).forEach(s=>{const t=trialInfo(s);if(!t||t.days>2)return;
-    items.push({key:`trial:${s.id}:${t.until}:${t.days<0?1:0}`,sev:t.days<0?3:2,icon:'🧪',title:`${s.name}: ${trialText(t)}`,sub:`${s.roll_no} · trial end ${t.until} — convert, extend or exit`,roll:s.roll_no,stu:s,msg:`Dear Guardian, the trial stay of ${s.name} (${s.roll_no}) at the hostel ends on ${t.until}. Please contact the hostel office.`});});
+    items.push({key:`trial:${s.id}:${t.until}:${t.days<0?1:0}`,sev:t.days<0?3:2,icon:'🧪',title:`${s.name}: ${trialText(t)}`,sub:`${s.roll_no} · trial end ${t.until} — convert, extend or exit`,roll:s.roll_no,stu:s,msg:vgMsg('trial',s,{date:fmtShortDate(t.until)})});});
   (state.leaves||[]).forEach(l=>{if(!ids.has(l.student_id))return;const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
     if(l.status==='approved'&&l.is_permanent&&hrs(l.created_at)>6)items.push({key:'permtoken:'+l.id,sev:2,icon:'🚪',title:`${nm}: permanent-exit token not used yet`,sub:`${rl} · issued ${fmtDuration(l.created_at)} ago — student has not been scanned OUT`,roll:rl,stu:f,msg:''});
     else if(l.status==='approved'&&!l.is_permanent&&hrs(l.created_at)>72)items.push({key:'stale:'+l.id,sev:2,icon:'⌛',title:`${nm}: pass expired unused`,sub:`${rl} · issued more than 72 hours ago — cancel it and issue a new one if needed`,roll:rl,stu:f,msg:''});
