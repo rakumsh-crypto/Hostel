@@ -2093,7 +2093,7 @@ function vgMsg(kind,st,o){
   const rs=roll?` (रोल नं. ${roll})`:'', re_=roll?` (Roll No. ${roll})`:'';
   if(kind==='overdue') return {
     guardian:`विद्या ग्राम हॉस्टल की ओर से नमस्कार। ${f.your} ${f.son} ${nm}${rs} निर्धारित समय तक हॉस्टल वापस नहीं ${f.aya} है। कृपया शीघ्र हॉस्टल कार्यालय से संपर्क करें। धन्यवाद।\n\nGreetings from Vidya Gram Hostel. Your ward ${nm}${re_} has not returned to the hostel by the permitted time. Kindly contact the hostel office at the earliest. Thank you.`,
-    student:`विद्या ग्राम हॉस्टल: ${nm}, आप निर्धारित समय पर वापस नहीं आए हैं। कृपया तुरंत हॉस्टल कार्यालय से संपर्क करें।\n\nVidya Gram Hostel: ${nm}, you have not returned by the permitted time. Please contact the hostel office immediately.`};
+    student:`विद्या ग्राम हॉस्टल: ${nm}, आप निर्धारित समय पर वापस नहीं आए हैं। कृपया तुरंत हॉस्टल कार्यालय से संपर्क करें। यदि आप रात 9 बजे से पहले कार्यालय से संपर्क नहीं करते हैं, तो हम इस विषय में आपके अभिभावक से संपर्क करेंगे।\n\nVidya Gram Hostel: ${nm}, you have not returned by the permitted time. Please contact the hostel office immediately. If you do not contact the office before 9 PM, we will contact your parent regarding this.`};
   if(kind==='fee'){ const mh=o.months?` (${o.months})`:'', me=o.months?` (${o.months})`:''; return {
     guardian:`विद्या ग्राम हॉस्टल की ओर से नमस्कार। ${nm}${rs} की हॉस्टल फीस ${o.amount} बकाया है${mh}। कृपया शीघ्र भुगतान करें। धन्यवाद।\n\nGreetings from Vidya Gram Hostel. A fee of ${o.amount} is pending for ${nm}${re_}${me}. Kindly make the payment at the earliest. Thank you.`,
     student:`विद्या ग्राम हॉस्टल: ${nm}, आपकी ${o.amount} फीस बकाया है${mh}। कृपया शीघ्र जमा करें।\n\nVidya Gram Hostel: ${nm}, your fee of ${o.amount} is pending${me}. Please pay at the earliest.`}; }
