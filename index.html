@@ -6488,8 +6488,9 @@ function subStatus(s){
     el=Math.max(0,Math.min(n,el));
     const fee=Number(s.fee_total)||0; let req=0;
     if(el>=1) req=(Number(s.admission_fee)||0)+(Number(s.material_fee)||0)+fee*el+((b.advance_last_month&&!b.sub_enabled&&n>1&&el<n)?fee:0);
-    const paid=Number(s.fee_paid)||0, unpaid=paid<req, exempt=!!s.sub_exempt_until&&s.sub_exempt_until>=localDateStr();
-    return {enforced:true,unpaid,exempt,blocked:unpaid&&!exempt,due:Math.max(0,req-paid),exempt_until:s.sub_exempt_until,block_out:b.sub_block_out!==false,block_in:!!b.sub_block_in,block_leave:b.sub_block_leave!==false};
+    const disc=Number(s.sub_discount)||0, paid=(Number(s.fee_paid)||0)+disc, unpaid=paid<req, exempt=!!s.sub_exempt_until&&s.sub_exempt_until>=localDateStr();
+    let thru=null; if(fee>0){ const k=Math.floor((paid-(Number(s.admission_fee)||0)-(Number(s.material_fee)||0))/fee); if(k>=1){ const d=new Date(st.getFullYear(),st.getMonth()+Math.min(k,600)-1,1); thru=d.toLocaleDateString('en-GB',{month:'short',year:'numeric'}); } }
+    return {enforced:true,unpaid,exempt,blocked:unpaid&&!exempt,due:Math.max(0,req-paid),discount:disc,paidThrough:thru,exempt_until:s.sub_exempt_until,block_out:b.sub_block_out!==false,block_in:!!b.sub_block_in,block_leave:b.sub_block_leave!==false};
   }catch(e){ return {enforced:false}; }
 }
 function subPillHTML(s){ const x=subStatus(s); if(!x.enforced||!x.unpaid) return ''; return x.exempt?`<span class="badge" style="background:#fffbeb;color:#b45309;">Allowed till ${esc(fmtShortDate(x.exempt_until))}</span>`:`<span class="badge" style="background:var(--red-soft);color:var(--red);">⛔ Fee unpaid — blocked</span>`; }
@@ -6498,7 +6499,36 @@ function subProfileHTML(s){
   const can=state.user.role==='admin'||canDo('record_payment');
   return `<div class="card" style="margin:10px 0;border-color:${x.unpaid?'#fecaca':'#a7f3d0'};background:${x.unpaid?'#fef2f2':'#ecfdf5'};"><b>${x.unpaid?(x.exempt?'⏳ Subscription: unpaid but allowed for now':'⛔ Subscription: fee not paid — blocked'):'✓ Subscription: fee paid up'}</b>
     <div style="font-size:13px;margin-top:3px;">${x.unpaid?`${fmtMoney(x.due)} short. Blocked: ${[x.block_out&&'going OUT',x.block_in&&'coming IN',x.block_leave&&'new leave passes'].filter(Boolean).join(', ')||'nothing'}.`:'Allowed at the gate.'}${x.exempt?` Allowed until <b>${esc(fmtShortDate(x.exempt_until))}</b>${s.sub_exempt_note?' — '+esc(s.sub_exempt_note):''}.`:''}</div>
-    ${can&&x.unpaid?`<button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="openSubExempt('${escAttr(s.id)}')">${x.exempt?'Change':'Allow for a few days…'}</button>`:''}</div>`;
+    ${x.paidThrough?`<div style="font-size:13px;margin-top:3px;">📅 Paid through <b>${esc(x.paidThrough)}</b>${x.discount>0?` · includes a ${fmtMoney(x.discount)} package discount${s.sub_discount_note?' ('+esc(s.sub_discount_note)+')':''}`:''}</div>`:''}
+    ${can?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">${x.unpaid?`<button class="btn btn-secondary btn-sm" onclick="openSubExempt('${escAttr(s.id)}')">${x.exempt?'Change':'Allow for a few days…'}</button>`:''}<button class="btn btn-secondary btn-sm" onclick="openSubPkg('${escAttr(s.id)}')">🎁 ${x.discount>0?'Edit prepaid package':'Prepaid package…'}</button></div>`:''}</div>`;
+}
+function openSubPkg(id){ state.modal={type:'subPkg',studentId:id}; update(); setTimeout(subPkgCalc,0); }
+function subPkgModalHTML(m){
+  const st=state.students.find(x=>x.id===m.studentId); if(!st) return '';
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>🎁 Prepaid package — ${esc(st.name)}</h3>
+    <p class="muted" style="margin:2px 0 8px;">The student pays one lump sum for any number of months you choose (it can be less than the normal price). Record the money with <b>Add payment</b> as usual, then set the package here — the difference is saved as a discount, so he/she stays "paid up" for the whole period.</p>
+    <div class="form-grid"><label>Months covered (any number)<input id="sp-m" type="number" min="1" max="120" placeholder="e.g. 4, 7, 15" oninput="subPkgCalc()" /></label>
+    <label>Agreed lump sum (₹)<input id="sp-amt" type="number" min="0" oninput="subPkgCalc()" /></label></div>
+    <label style="display:flex;gap:8px;align-items:center;margin:8px 0;"><input id="sp-inc" type="checkbox" checked onchange="subPkgCalc()" style="width:auto;" /> Package includes admission &amp; material fee</label>
+    <div class="form-grid"><label>Note<input id="sp-note" maxlength="120" placeholder="e.g. paid for 1 year, special rate" value="${esc(st.sub_discount_note||'')}" /></label></div>
+    <div id="sp-sum" style="margin-top:8px;font-size:13.5px;line-height:1.6;background:#eef2ff;border-radius:12px;padding:10px 12px;"></div>
+    <div class="modal-actions">${(Number(st.sub_discount)||0)>0?`<button class="btn btn-ghost" onclick="saveSubPkg(true)">Remove package</button>`:`<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`}<button class="btn btn-primary" onclick="saveSubPkg(false)">Save package</button></div></div></div>`;
+}
+function subPkgVals(){
+  const st=state.students.find(x=>x.id===state.modal?.studentId)||{}; const n=Math.max(0,Math.min(120,parseInt(document.getElementById('sp-m')?.value,10)||0));
+  const amt=Number(document.getElementById('sp-amt')?.value)||0, inc=!!document.getElementById('sp-inc')?.checked;
+  const normal=n<1?0:(inc?(Number(st.admission_fee)||0)+(Number(st.material_fee)||0):0)+(Number(st.fee_total)||0)*n;
+  return {n,amt,normal,disc:Math.max(0,normal-amt)};
+}
+function subPkgCalc(){
+  const el=document.getElementById('sp-sum'); if(!el) return; const v=subPkgVals();
+  el.innerHTML=(v.amt>0&&v.n>=1)?`Normal price for ${v.n} month${v.n>1?'s':''}: <strong>${fmtMoney(v.normal)}</strong><br>Agreed: <strong>${fmtMoney(v.amt)}</strong> → discount saved: <strong>${fmtMoney(v.disc)}</strong>`:'Enter the number of months and the agreed lump sum to see the discount.';
+}
+async function saveSubPkg(remove){
+  const id=state.modal.studentId, v=subPkgVals(); let note=document.getElementById('sp-note')?.value||'';
+  if(!remove){ if(!(v.n>=1)){ toast('Enter the number of months.','error'); return; } if(!(v.amt>0)){ toast('Enter the agreed lump sum.','error'); return; } if(!note.trim()) note='Prepaid '+v.n+' months'; }
+  try{ await sbRpc('sub_package_set',{p_student_id:id,p_discount:remove?0:v.disc,p_note:remove?'':note}); await loadStudents(); state.modal=null; update(); toast(remove?'Package removed.':'Package saved.','success'); }
+  catch(e){ toast(e.message+(/function|schema cache/i.test(e.message)?' (run migration-v45.sql)':''),'error'); }
 }
 function openSubExempt(id){ state.modal={type:'subExempt',studentId:id}; update(); }
 function subExemptModalHTML(m){
@@ -6527,7 +6557,7 @@ function monthLedger(s){
   ((state._monthPay&&state._monthPay[s.id])||[]).forEach(p=>{
     if(p.month_alloc&&typeof p.month_alloc==='object') Object.entries(p.month_alloc).forEach(([k,v])=>{ explicit[k]=(explicit[k]||0)+Number(v); tagged+=Number(v); });
   });
-  let pool=Math.max(0,(Number(s.fee_paid)||0)-tagged);
+  let pool=Math.max(0,(Number(s.fee_paid)||0)-tagged+((batch&&batch.sub_enabled)?(Number(s.sub_discount)||0):0));   // a prepaid-package discount counts as money received
   const now=new Date(), rows=months.map(m=>({key:m.key,label:m.label,start:m.start,paid:explicit[m.key]||0,fee}));
   const extras=[]; [['admission','Admission',s.admission_fee],['material','Material',s.material_fee]].forEach(([k,lb,a])=>{ a=Number(a)||0; if(a>0) extras.push({key:k,label:lb,paid:explicit[k]||0,fee:a,extra:true,overdue:false}); });
   extras.forEach(r=>{ if(pool>0&&r.paid<r.fee){ const t=Math.min(pool,r.fee-r.paid); r.paid+=t; pool-=t; } r.status=r.paid>=r.fee?'paid':r.paid>0?'partial':'due'; r.remaining=Math.max(0,r.fee-r.paid); });   // one-time charges are settled first
@@ -7493,6 +7523,7 @@ function renderModal(){
     case 'convDue': return convDueModalHTML();
     case 'oldMark': return oldMarkModalHTML(state.modal);
     case 'subExempt': return subExemptModalHTML(state.modal);
+    case 'subPkg': return subPkgModalHTML(state.modal);
     case 'eReceipt': return eReceiptModalHTML(state.modal);
     case 'newBook': return newBookModalHTML();
     case 'bookEligibility': return bookEligibilityModalHTML(state.modal);
