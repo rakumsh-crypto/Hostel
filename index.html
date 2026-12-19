@@ -1303,6 +1303,7 @@ function paintGuestPhotos(){
 function runPostRenderEffects(){
   try{ paintGuestPhotos(); }catch(e){}
   try{ paintBookPhotos(); }catch(e){}
+  try{ if(state.modal&&state.modal.type==='studentForm') feeUiSync('init'); }catch(e){}
   if (state.modal && state.modal.type==='profile'){
     renderQRInto('qr-canvas-holder', state.modal.student.roll_no);
     applyPhoto('profile-photo-holder', state.modal.student, state.modal);
@@ -1592,7 +1593,27 @@ async function loadFeeRequests(){
   try{ state.feeReqs=(await sbRpc('fee_change_list',{}))||[]; state._feeReqOn=true; }catch(e){ state.feeReqs=[]; state._feeReqOn=false; return; }
   if(state.user&&state.user.role!=='admin'){ try{ state.feeAdmins=(await sbRpc('fee_change_admins',{}))||[]; }catch(e){ state.feeAdmins=[]; } }
 }
+function feeReqAmt(r,v){ return fmtMoney(v)+(r&&r.fee_mode==='monthly'?' /month':''); }
 function feeReqPending(){ return (state.feeReqs||[]).filter(r=>r.status==='pending'); }
+function feeUiSync(src){
+  const g=id=>document.getElementById(id), num=id=>Number(g(id)?.value)||0; if(!g('f-feemode')) return;
+  const mo=g('f-feemode').value==='monthly', batch=state.batches.find(b=>b.id===g('f-batch')?.value);
+  const n=(mo&&batch&&!batch.sub_enabled)?batchMonths(batch).length:0, useTotal=mo&&n>=1;
+  const lab=g('f-fee-label'); if(lab) lab.style.display=useTotal?'none':'';
+  const t=g('f-fee-label-t'); if(t) t.textContent=mo?'Fee per month (₹)':'Fee amount (₹)';
+  const w=g('f-ctotal-wrap'); if(w) w.style.display=useTotal?'':'none';
+  const adm=num('f-adm'), mat=num('f-mat'), ft=g('f-feetotal'), ct=g('f-ctotal'), ex=g('f-fee-explain');
+  if(useTotal&&ct&&ft){
+    const r2=x=>Math.round(x*100)/100;
+    if(src==='total'||ct.dataset.dirty==='1'){
+      if(src==='total') ct.dataset.dirty='1';
+      const T=Number(ct.value)||0, room=T-adm-mat; ft.value=room>=0?r2(room/n):0;
+    } else ct.value=r2(adm+mat+(Number(ft.value)||0)*n);
+    const per=Number(ft.value)||0, real=r2(adm+mat+per*n), T=Number(ct.value)||0;
+    ex.innerHTML=T<adm+mat?`<span class="text-due">The total cannot be less than admission + material (₹${adm+mat}).</span>`:`Admission ₹${adm} + material ₹${mat} + ${n} months × ₹${per}`+(Math.abs(real-T)>0.009?` — <b>rounded to ₹${real}</b>`:'');
+  }
+  feeReqToggle();
+}
 function feeReqToggle(){
   const box=document.getElementById('f-feereq'); if(!box) return;
   const ex=state.modal&&state.modal.existing; const v=Number(document.getElementById('f-feetotal')?.value);
@@ -1603,7 +1624,7 @@ function feeReqPanelHTML(s,readmit){
   const admins=state.feeAdmins||[];
   return `<div id="f-feereq" class="card" style="display:none;margin:8px 0;background:#fffbeb;border-color:#fde68a;">
     <b>💬 Price change needs an admin's approval</b>
-    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">The price stays <b>${fmtMoney(Number(s.fee_total)||0)}</b> until the admin approves. Other changes on this form are saved now.</div>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">The current price (<b>${fmtMoney(Number(s.fee_total)||0)}${s.fee_mode==='monthly'?' per month':''}</b>) stays until the admin approves. Other changes on this form are saved now.</div>
     <div class="form-grid"><label>Send to admin<select id="f-feereq-to"><option value="">Choose admin…</option>${admins.map(a=>`<option value="${escAttr(a.id)}">${esc(a.name||'Admin')}</option>`).join('')}</select></label>
     <label>Remark / reason<textarea id="f-feereq-note" rows="2" maxlength="300" placeholder="e.g. Student says he discussed a discount with the admin"></textarea></label></div></div>`;
 }
@@ -1612,7 +1633,7 @@ function feeReqCardHTML(s){
   const list=(state.feeReqs||[]).filter(r=>r.student_id===s.id); if(!list.length) return '';
   const isAdmin=state.user.role==='admin';
   return list.slice(0,3).map(r=>{
-    const arrow=`${fmtMoney(r.old_total)} → <b>${fmtMoney(r.new_total)}</b>`;
+    const arrow=`${feeReqAmt(r,r.old_total)} → <b>${feeReqAmt(r,r.new_total)}</b>`;
     if(r.status==='pending') return `<div class="card" style="margin:10px 0;border-color:#fde68a;background:#fffbeb;"><b>⏳ Price change waiting for ${esc(r.to_admin_name||'admin')}</b>
       <div style="font-size:13px;margin-top:3px;">${arrow} · asked by ${esc(r.requested_by_name||'staff')}<br><span class="muted">“${esc(r.remark)}”</span></div>
       <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">${isAdmin?`<button class="btn btn-primary btn-sm" onclick="decideFeeReq('${escAttr(r.id)}',true)">✓ Approve</button><button class="btn btn-secondary btn-sm" onclick="decideFeeReq('${escAttr(r.id)}',false)">Reject</button>`:''}<button class="btn btn-ghost btn-sm" onclick="cancelFeeReq('${escAttr(r.id)}')">Cancel request</button></div></div>`;
@@ -1624,7 +1645,7 @@ function feeReqCardHTML(s){
 }
 function decideFeeReq(id,ok){
   const r=(state.feeReqs||[]).find(x=>x.id===id); if(!r) return;
-  confirmAction(`${ok?'Approve':'Reject'} the price change for ${r.student_name}: ${fmtMoney(r.old_total)} → ${fmtMoney(r.new_total)}?\nRemark: ${r.remark}`,async()=>{
+  confirmAction(`${ok?'Approve':'Reject'} the price change for ${r.student_name}: ${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}?\nRemark: ${r.remark}`,async()=>{
     try{ await sbRpc('fee_change_decide',{p_id:id,p_approve:!!ok,p_note:ok?'':'Rejected'}); await Promise.allSettled([loadFeeRequests(),loadStudents(),loadActivity()]); refreshBellBadge(); update(); toast(ok?'Approved — the price is changed.':'Rejected.','success'); }
     catch(e){ toast(e.message,'error'); }
   });
@@ -3186,7 +3207,8 @@ function applyBatchFeeAmount(){
   const mode = document.getElementById('f-feemode').value;
   const amount = mode==='monthly' ? batch.monthly_fee_amount : batch.onetime_fee_amount;
   if(amount != null && Number.isFinite(Number(amount)))document.getElementById('f-feetotal').value=amount;
-  feeReqToggle();
+  { const c=document.getElementById('f-ctotal'); if(c) c.dataset.dirty=''; }
+  feeUiSync();
   const w=document.getElementById('f-extra-wrap'); if(w) w.style.display=mode==='monthly'?'':'none';
   if(w&&mode==='monthly'&&!(state.modal&&state.modal.existing&&!state.modal.readmit)) { const old=document.getElementById('f-old')?.checked; document.getElementById('f-adm').value=old?0:(Number(batch.admission_fee)||0); document.getElementById('f-mat').value=Number(batch.material_fee)||0; }
 }
@@ -3211,7 +3233,7 @@ async function oldRollCheck(pfx){
     else if(r.claimed_by) res.innerHTML=`<span class="text-due">❌ This old roll was already used for ${esc(r.claimed_by)}. One old roll can be used only once.</span>`;
     else if(r.found){ const diff=nm&&r.name&&nm.split(/\s+/)[0]!==String(r.name).toLowerCase().split(/\s+/)[0];
       res.innerHTML=`<span class="text-paid">✓ Found in Recycle bin:</span> <b>${esc(r.name)}</b>${r.father_name?' · S/o '+esc(r.father_name):''}${r.batch?' · '+esc(r.batch):''}${r.left_on?' · left '+esc(String(r.left_on).slice(0,10)):''}<br>${diff?'<span style="color:#b45309;">⚠ The name is different from this student — make sure it is the same person.</span>':'<span class="muted">Is this the same person?</span>'}`; }
-    else res.innerHTML=`<span style="color:#b45309;">⚠ Not found in the Recycle bin — it will be marked unverified and the admin will review it. A reason is helpful.</span>`;
+    else res.innerHTML=`<span style="color:#b45309;">⚠ Not found in the Recycle bin — it will be saved as unverified. A reason is helpful.</span>`;
     return r;
   }catch(e){ res.innerHTML=`<span class="text-due">${esc(e.message)}${/function|schema cache/i.test(e.message)?' — run migration-v44.sql':''}</span>`; return null; }
 }
@@ -3266,6 +3288,7 @@ function onOldStudentToggle(){
   if(oldColsOn()) toggleOldBox();
   const batch=state.batches.find(b=>b.id===document.getElementById('f-batch')?.value);
   document.getElementById('f-adm').value=document.getElementById('f-old').checked?0:(Number(batch?.admission_fee)||0);
+  feeUiSync();
 }
 
 /* ---------- Bulk-assign existing students to a batch ---------- */
@@ -3477,11 +3500,13 @@ function studentFormModalHTML(existing, contacts){
           <option value="onetime" ${(s.fee_mode||'onetime')==='onetime'?'selected':''}>One-time</option>
           <option value="monthly" ${s.fee_mode==='monthly'?'selected':''}>Monthly</option>
         </select></label>
-        <label>Fee amount (₹) <span class="muted">(per month if Monthly)</span><input id="f-feetotal" type="number" value="${initialFeeAmount}" oninput="feeReqToggle()" /></label>
+        <label id="f-fee-label"><span id="f-fee-label-t">Fee amount (₹)</span><input id="f-feetotal" type="number" value="${initialFeeAmount}" oninput="feeUiSync('per')" /></label>
       </div>
+      <div id="f-ctotal-wrap" style="display:none;margin:2px 0 8px;"><div class="form-grid"><label>Total he/she pays for the whole course (₹)<input id="f-ctotal" type="number" min="0" oninput="feeUiSync('total')" /></label></div>
+        <div id="f-fee-explain" class="muted" style="font-size:12.5px;margin-top:4px;"></div></div>
       ${feeReqPanelHTML(existing?s:null,readmit)}
       ${state._feeCols===true?`<div id="f-extra-wrap" style="display:${s.fee_mode==='monthly'?'':'none'};">
-        <div class="form-grid two-col">
+        <div class="form-grid two-col" id="f-admmat" style="display:none;">
           <label>Admission fee (₹)<input id="f-adm" type="number" min="0" value="${s.admission_fee!=null?s.admission_fee:(primaryBatch?.admission_fee??0)}" /></label>
           <label>Material fee (₹)<input id="f-mat" type="number" min="0" value="${s.material_fee!=null?s.material_fee:(primaryBatch?.material_fee??0)}" /></label>
         </div>
@@ -3536,6 +3561,7 @@ async function submitStudentForm(){
   const addrPin = (document.getElementById('f-addr-pin')||{value:''}).value.trim();
   const feeMode = document.getElementById('f-feemode').value;
   const feeTotal = Math.max(0, parseFloat(document.getElementById('f-feetotal').value) || 0);
+  { const cw=document.getElementById('f-ctotal-wrap'); if(cw&&cw.style.display!=='none'){ const T=Number(document.getElementById('f-ctotal').value)||0, am=(Number(document.getElementById('f-adm')?.value)||0)+(Number(document.getElementById('f-mat')?.value)||0); if(T<am){ toast('The course total cannot be less than admission + material (₹'+am+').','error'); return; } } }
   const photoFile = document.getElementById('f-photo').files[0] || null;
   const contacts = (state.modal.contacts||[]).filter(c=>c.phone && c.phone.trim()).map(c=>({ label: toTitleCase((c.label||'').trim()) || 'Contact', phone: c.phone.trim() }));
   if(!rollNo || !name){ toast('Roll number and name are required.','error'); return; }
@@ -5044,8 +5070,8 @@ function alertItemsRaw(){
     items.push({key:`guest:${g.id}:${g.stay_until}:${d<0?1:0}`,sev:d<=0?3:2,icon:'🧳',guest:true,title:`${g.name} (temporary): stay ${tgWhen(g)}`,sub:`Room ${g.room||'—'}${g.father_name?' · S/o '+g.father_name:''} — mark as left or extend`,roll:'',phone:g.mobile||'',msg:vgMsg('guest',{},{name:g.name,date:fmtShortDate(g.stay_until)}).guardian});});
   if(state._feeReqOn){ const me=state.user.id;
     (state.feeReqs||[]).forEach(r=>{
-      if(state.user.role==='admin'&&r.status==='pending') items.push({key:'feereq:'+r.id,sev:3,icon:'💬',feereq:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks to change ${r.student_name}'s price ${fmtMoney(r.old_total)} → ${fmtMoney(r.new_total)}`,sub:`${r.roll_no} · for ${r.to_admin===me?'you':(r.to_admin_name||'admin')} · “${r.remark}”`});
-      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&r.decided_at&&(Date.now()-new Date(r.decided_at).getTime())<3*86400000) items.push({key:'feereqd:'+r.id,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status} by ${r.decided_by_name||'admin'}`,sub:`${fmtMoney(r.old_total)} → ${fmtMoney(r.new_total)}${r.decision_note?' · '+r.decision_note:''}`});
+      if(state.user.role==='admin'&&r.status==='pending') items.push({key:'feereq:'+r.id,sev:3,icon:'💬',feereq:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks to change ${r.student_name}'s price ${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}`,sub:`${r.roll_no} · for ${r.to_admin===me?'you':(r.to_admin_name||'admin')} · “${r.remark}”`});
+      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&r.decided_at&&(Date.now()-new Date(r.decided_at).getTime())<3*86400000) items.push({key:'feereqd:'+r.id,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?' · '+r.decision_note:''}`});
     }); }
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
     items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:vgMsg('overdue',f,{name:nm,roll:rl})});});
