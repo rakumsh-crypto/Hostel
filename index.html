@@ -171,6 +171,43 @@ a{color:var(--primary);}
 .be-toggle small{display:block;}
 .bt-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;}
 .bt-card{background:var(--surface);border:1px solid var(--border);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:10px;}
+.be-num{display:inline-flex;width:22px;height:22px;border-radius:50%;background:var(--primary);color:#fff;font-size:12px;align-items:center;justify-content:center;margin-right:8px;}
+.be-kinds{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+@media (max-width:520px){.be-kinds{grid-template-columns:1fr;}}
+.be-kind{border:2px solid var(--border);border-radius:14px;padding:12px;cursor:pointer;display:flex;flex-direction:column;gap:3px;background:var(--surface);}
+.be-kind small{color:var(--muted);font-size:12px;line-height:1.35;}
+.be-kind-ico{font-size:22px;}
+.be-kind.on{border-color:var(--primary);background:var(--primary-soft);box-shadow:0 0 0 3px rgba(99,102,241,.12);}
+.be-rules{display:grid;gap:8px;margin-top:8px;}
+.be-rule{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface);}
+.be-rule input{width:20px;height:20px;flex:none;margin-top:2px;padding:0;accent-color:#4f46e5;}
+.be-rule small{display:block;font-size:12px;}
+.bt-card{border-top:4px solid #0d9488;gap:12px;box-shadow:0 1px 2px rgba(0,0,0,.04);}
+.bt-card.bt-sub{border-top-color:#4f46e5;}
+.bt-top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;}
+.bt-name{font-size:17px;font-weight:800;line-height:1.2;overflow-wrap:anywhere;}
+.bt-sub-line{font-size:12.5px;color:var(--muted);margin-top:2px;}
+.bt-kind-chip{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:999px;background:#ccfbf1;color:#0f766e;white-space:nowrap;}
+.bt-kind-chip.sub{background:#e0e7ff;color:#4338ca;}
+.bt-price{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap;}
+.bt-price b{font-size:26px;letter-spacing:-.5px;}
+.bt-price span{color:var(--muted);font-size:13px;}
+.bt-price em{margin-left:auto;font-style:normal;font-size:12.5px;color:var(--muted);}
+.bt-chips{display:flex;gap:6px;flex-wrap:wrap;}
+.bt-chip{font-size:12px;background:var(--input-bg,#f1f5f9);border-radius:999px;padding:3px 10px;color:var(--muted);}
+.bt-chip b{color:var(--text,#111);}
+.bt-rules{background:#eef2ff;border-radius:12px;padding:10px 12px;font-size:13px;}
+.bt-ok{font-size:12.5px;font-weight:700;color:#047857;background:#d1fae5;border-radius:999px;padding:2px 10px;}
+.bt-bad{font-size:12.5px;font-weight:700;color:#b91c1c;background:#fee2e2;border-radius:999px;padding:2px 10px;}
+.bt-warn{background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;font-size:12.5px;}
+.bt-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center;border-top:1px solid var(--border);padding-top:10px;}
+.bt-stats b{display:block;font-size:15px;}
+.bt-stats small{color:var(--muted);font-size:11.5px;}
+.bt-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.bt-more{position:relative;margin-left:auto;}
+.bt-more summary{list-style:none;cursor:pointer;width:34px;height:34px;border-radius:10px;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-weight:800;}
+.bt-more summary::-webkit-details-marker{display:none;}
+.bt-more>div{position:absolute;right:0;bottom:40px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:6px;display:grid;gap:4px;box-shadow:0 8px 24px rgba(0,0,0,.12);z-index:5;min-width:130px;}
 .bt-fees{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;}
 .bt-fees>div{background:var(--input-bg,#f5f6fa);border-radius:10px;padding:8px 10px;}
 .bt-fees small{display:block;color:var(--muted);font-size:11.5px;}
@@ -2637,9 +2674,9 @@ function renderStudentCard(s){
     ${trialPillHTML(s)}
     ${monthly && monthly.is_overdue ? `<span class="out-pill" style="background:var(--red-soft);color:var(--red);">⏰ Overdue this month</span>` : ''}
     ${leave && leave.status==='out' ? `<span class="out-pill">● Out since ${fmtTime(leave.out_at)}</span>` : leave? `<span class="out-pill" style="background:var(--amber-soft);color:var(--amber);">● Permitted · token ${esc(leave.token||'')}</span>` : ''}
-    <div class="sc-meta"><span>${esc(s.room||'—')} · <span class="mono">${esc(studentBatchLabels(s))}</span></span><span class="${due>0?'text-due':'text-paid'}">${due>0?(lgc?fmtMoney(due)+' left':fmtMoney(due)):(lgc?'All months paid':'Paid')}</span></div>
+    <div class="sc-meta"><span>${esc(s.room||'—')} · <span class="mono">${esc(studentBatchLabels(s))}</span></span><span class="${due>0?'text-due':'text-paid'}">${due>0?(lgc?fmtMoney(due)+((state.batches.find(b=>b.id===s.batch_id)||{}).sub_enabled?' due':' left'):fmtMoney(due)):(lgc?((state.batches.find(b=>b.id===s.batch_id)||{}).sub_enabled?'Paid up':'All months paid'):'Paid')}</span></div>
     ${subPillHTML(s)?`<div style="margin:-2px 0 4px;">${subPillHTML(s)}</div>`:''}
-    ${lgc?`<div class="muted" style="font-size:11.5px;margin-top:-2px;">Monthly · paid ${fmtMoney(lgc.coursePaid)} of ${fmtMoney(lgc.courseTotal)}</div>`:''}
+    ${lgc?`<div class="muted" style="font-size:11.5px;margin-top:-2px;">${(state.batches.find(b=>b.id===s.batch_id)||{}).sub_enabled?`Subscription · paid ${fmtMoney(lgc.coursePaid)} so far`:`Monthly · paid ${fmtMoney(lgc.coursePaid)} of ${fmtMoney(lgc.courseTotal)}`}</div>`:''}
     ${state.studentsView==='active' ? `
     <div class="sc-actions" onclick="event.stopPropagation()">
       ${(isAdmin||canDo('edit_student'))? `<button class="icon-btn" onclick="openStudentForm('${escAttr(s.roll_no)}')">Edit</button>` : ''}
@@ -2782,23 +2819,23 @@ function renderBatchesTab(){
   const list=state.batches.filter(b=>!!b.is_archived===showArch);
   const stat=b=>{ const m=state.students.filter(x=>!x.archived&&x.batch_id===b.id); const paid=m.reduce((a,x)=>a+(Number(x.fee_paid)||0),0);
     const due=m.reduce((a,x)=>{ const lg=monthLedger(x); return a+(lg?lg.dueAmount:Math.max(0,(Number(x.fee_total)||0)-(Number(x.fee_paid)||0))); },0); return {n:m.length,paid,due}; };
-  const card=b=>{ const st=stat(b), n=batchMonths(b).length;
-    return `<div class="bt-card">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start;"><div><b style="font-size:16px;">${esc(b.name)}</b><div class="mono muted">${esc(b.short_code||'—')}</div></div>
-        <span class="badge" style="${b.is_archived?'background:var(--red-soft);color:var(--red);':b.is_active===false?'':'background:#ecfdf5;color:#047857;'}">${b.is_archived?'Archived':b.is_active===false?'Inactive':'Active'}</span></div>
-      <div class="muted" style="font-size:12.5px;">${b.starts_on?esc(fmtShortDate(b.starts_on))+(b.ends_on?' → '+esc(fmtShortDate(b.ends_on)):''):'No dates set'}${n?` · ${n} months`:''}${b.description?'<br>'+esc(b.description):''}</div>
-      <div class="bt-fees">
-        <div><small>Monthly</small><b>${fmtMoney(b.monthly_fee_amount)}</b></div>
-        <div><small>One-time</small><b>${fmtMoney(b.onetime_fee_amount)}</b></div>
-        <div><small>Admission</small><b>${fmtMoney(b.admission_fee||0)}</b></div>
-        <div><small>Material</small><b>${fmtMoney(b.material_fee||0)}</b></div>
-      </div>
-      ${b.sub_enabled?`<div style="font-size:12.5px;"><span class="badge" style="background:#eef2ff;color:#4338ca;">🔒 Subscription · due day ${esc(String(b.sub_due_day||10))}</span> <span class="muted">rejects: ${[b.sub_block_out!==false&&'OUT',b.sub_block_in&&'IN',b.sub_block_leave!==false&&'leave pass'].filter(Boolean).join(', ')||'nothing'}</span></div>`:''}
-      ${n?`<div style="font-size:13px;">Course total <b>${fmtMoney(batchCourseTotal(b))}</b></div>`:''}
-      ${state._feeCols===true&&!b.is_archived?`<button class="icon-btn" style="text-align:left;" onclick="toggleBatchAdvance('${escAttr(b.id)}')">First &amp; last month at admission: <b style="color:${b.advance_last_month?'#047857':'var(--muted)'};">${b.advance_last_month?'ON':'OFF'}</b> — tap to ${b.advance_last_month?'disable':'enable'}</button>`:''}
-      ${(()=>{const bad=oldTotalStudents(b); return bad.length&&!b.is_archived?`<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 10px;font-size:12.5px;">⚠ <b>${bad.length}</b> monthly student${bad.length===1?' has':'s have'} a bigger amount than this batch's monthly fee (e.g. ${esc(bad[0].name)}: ${fmtMoney(bad[0].fee_total)}) — probably the full course fee was typed.<br><button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="openFeeFix('${escAttr(b.id)}')">Review &amp; fix these ${bad.length}</button></div>`:'';})()}
-      <div style="display:flex;gap:14px;font-size:13px;flex-wrap:wrap;"><span>👥 <b>${st.n}</b> students</span><span class="text-paid">Paid <b>${fmtMoney(st.paid)}</b></span><span class="text-due">Due <b>${fmtMoney(st.due)}</b></span></div>
-      <div class="row-actions" style="display:flex;gap:6px;flex-wrap:wrap;">${b.is_archived?`<button class="icon-btn" onclick="restoreBatch('${escAttr(b.id)}')">Restore</button>`:`<button class="icon-btn" onclick="openBatchEditor('${escAttr(b.id)}')">✏️ Edit</button><button class="icon-btn" onclick="openBatchAssignModal('${escAttr(b.id)}')">👥 Students</button><button class="icon-btn icon-danger" onclick="archiveBatch('${escAttr(b.id)}')">Archive</button><button class="icon-btn icon-danger" onclick="deleteBatch('${escAttr(b.id)}')">🗑 Delete</button>`}</div>
+  const card=b=>{ const st=stat(b), n=batchMonths(b).length, sub=!!b.sub_enabled;
+    const members=state.students.filter(x=>!x.archived&&x.batch_id===b.id);
+    const blocked=sub?members.filter(x=>subStatus(x).blocked).length:0, paidUp=sub?members.length-blocked:0;
+    const bad=oldTotalStudents(b);
+    const chip=(l,v)=>`<span class="bt-chip">${l} <b>${v}</b></span>`;
+    return `<div class="bt-card ${sub?'bt-sub':'bt-fixed'}">
+      <div class="bt-top"><div style="min-width:0;"><div class="bt-name">${esc(b.name)}</div>
+        <div class="bt-sub-line">${esc(b.short_code||'—')}${b.starts_on?' · from '+esc(fmtShortDate(b.starts_on)):''}${(!sub&&n)?' · '+n+' months':''}</div></div>
+        <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;"><span class="bt-kind-chip ${sub?'sub':''}">${sub?'🔒 Subscription':'📘 Fixed course'}</span>${b.is_archived?'<span class="badge" style="background:var(--red-soft);color:var(--red);">Archived</span>':b.is_active===false?'<span class="badge">Inactive</span>':''}</div></div>
+      <div class="bt-price"><b>${fmtMoney(b.monthly_fee_amount)}</b><span>/ month</span>${(!sub&&n)?`<em>Course total ${fmtMoney(batchCourseTotal(b))}</em>`:''}</div>
+      <div class="bt-chips">${(Number(b.admission_fee)||0)?chip('Admission',fmtMoney(b.admission_fee)):''}${(Number(b.material_fee)||0)?chip('Material',fmtMoney(b.material_fee)):''}${(!sub&&Number(b.onetime_fee_amount)>0)?chip('Pay-in-full',fmtMoney(b.onetime_fee_amount)):''}${(!sub&&b.advance_last_month)?chip('First &amp; last month','at admission'):''}</div>
+      ${sub?`<div class="bt-rules"><div><b>Due day ${esc(String(b.sub_due_day||10))}</b> of every month</div>
+          <div class="muted" style="font-size:12px;">Unpaid students: ${[b.sub_block_out!==false&&'no OUT',b.sub_block_in&&'no IN',b.sub_block_leave!==false&&'no leave pass'].filter(Boolean).join(' · ')||'only a warning'}</div>
+          <div style="margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;"><span class="bt-ok">✓ ${paidUp} paid up</span><span class="${blocked?'bt-bad':'bt-ok'}">⛔ ${blocked} blocked</span></div></div>`:''}
+      ${bad.length&&!b.is_archived?`<div class="bt-warn">⚠ <b>${bad.length}</b> student${bad.length===1?' has':'s have'} a bigger amount than this batch's monthly fee (e.g. ${esc(bad[0].name)}: ${fmtMoney(bad[0].fee_total)}) — probably the full course fee was typed.<br><button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="openFeeFix('${escAttr(b.id)}')">Review &amp; fix these ${bad.length}</button></div>`:''}
+      <div class="bt-stats"><div><b>${st.n}</b><small>students</small></div><div><b class="text-paid">${fmtMoney(st.paid)}</b><small>collected</small></div><div><b class="text-due">${fmtMoney(st.due)}</b><small>due now</small></div></div>
+      <div class="bt-actions">${b.is_archived?`<button class="icon-btn" onclick="restoreBatch('${escAttr(b.id)}')">Restore</button>`:`<button class="btn btn-secondary btn-sm" onclick="openBatchEditor('${escAttr(b.id)}')">✏️ Edit</button><button class="btn btn-secondary btn-sm" onclick="openBatchAssignModal('${escAttr(b.id)}')">👥 Students</button><details class="bt-more"><summary>⋯</summary><div><button class="icon-btn icon-danger" onclick="archiveBatch('${escAttr(b.id)}')">Archive</button><button class="icon-btn icon-danger" onclick="deleteBatch('${escAttr(b.id)}')">🗑 Delete</button></div></details>`}</div>
     </div>`; };
   return `<div class="card"><div class="card-head"><h3>Batches</h3>
       <span style="display:flex;gap:8px;"><button class="btn btn-secondary btn-sm" onclick="state.batchTabArchived=${!showArch};update()">${showArch?'← Active batches':'Archived ('+state.batches.filter(b=>b.is_archived).length+')'}</button><button class="btn btn-primary btn-sm" onclick="openBatchEditor(null)">＋ New batch</button></span></div>
@@ -2875,44 +2912,58 @@ function fixMonthlyFees(id){
 }
 function openBatchEditor(id){ state.modal={type:'batchEditor',editBatchId:id||null}; update(); setTimeout(batchFeeCalc,0); }
 function batchMonthsInput(){ batchFeeCalc(); }
+function setBatchKind(sub){
+  const cb=document.getElementById('batch-sub'); if(cb) cb.checked=!!sub;
+  document.querySelectorAll('.be-fixed').forEach(el=>el.style.display=sub?'none':'');
+  document.querySelectorAll('.be-subonly').forEach(el=>el.style.display=sub?'':'none');
+  document.querySelectorAll('.be-kind').forEach(el=>el.classList.toggle('on',(el.dataset.kind==='sub')===!!sub));
+  batchFeeCalc();
+}
 function batchEditorHTML(m){
   const e=state.batches.find(x=>x.id===m.editBatchId&&!x.is_archived)||null;
-  const n=e&&e.starts_on?batchMonths(e).length:'';
-  const sec=(t,sub)=>`<div class="be-sec"><b>${t}</b>${sub?`<span class="muted">${sub}</span>`:''}</div>`;
+  const sub=!!(e&&e.sub_enabled), n=e&&e.starts_on&&!sub?batchMonths(e).length:'';
+  const sec=(num,t,subt)=>`<div class="be-sec"><b><span class="be-num">${num}</span>${t}</b>${subt?`<span class="muted">${subt}</span>`:''}</div>`;
+  const rule=(id,on,label,hint)=>`<label class="be-rule"><input type="checkbox" id="${id}" ${on?'checked':''} /><span><b>${label}</b>${hint?`<small class="muted">${hint}</small>`:''}</span></label>`;
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal modal-lg be-modal">
     <div class="be-head"><h3>${e?'Edit batch':'New batch'}</h3><button class="icon-btn" onclick="closeModal()" aria-label="Close">✕</button></div>
-    ${sec('1 · Basics')}
+    ${sec(1,'Batch type')}
+    <input type="checkbox" id="batch-sub" ${sub?'checked':''} style="display:none;" />
+    <div class="be-kinds">
+      <div class="be-kind ${!sub?'on':''}" data-kind="fixed" onclick="setBatchKind(false)"><div class="be-kind-ico">📘</div><b>Fixed course</b><small>Set number of months, one course total. Students can also pay in full once.</small></div>
+      <div class="be-kind ${sub?'on':''}" data-kind="sub" onclick="setBatchKind(true)"><div class="be-kind-ico">🔒</div><b>Monthly subscription</b><small>No end date. Pay every month — unpaid students are rejected at the gate.</small></div>
+    </div>
+    ${sec(2,'Basics')}
     <div class="form-grid two-col">
       <label>Batch name<input id="batch-name" maxlength="120" value="${esc(e?.name||'')}" placeholder="e.g. Self Study Oct 2026" /></label>
       <label>Short code<input id="batch-shortcode" maxlength="12" value="${esc(e?.short_code||'')}" placeholder="e.g. SS26" /></label>
     </div>
     <div class="form-grid"><label>Description <span class="muted">(optional)</span><textarea id="batch-description" rows="2" maxlength="2000">${esc(e?.description||'')}</textarea></label></div>
-    ${sec('2 · Course duration','Type the number of months yourself — start and end dates can be any day and never change it')}
+    ${sec(3,'Schedule')}
     <div class="form-grid be-3">
-      <label>Starts on<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
-      <label>Number of months <span class="muted">(used for all fee maths)</span><input id="batch-months" type="number" min="1" max="36" value="${n}" oninput="batchMonthsInput()" placeholder="e.g. 4" /></label>
-      <label>Ends on <span class="muted">(optional, any date)</span><input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(e?.ends_on||'')}" /></label>
+      <label>${sub?'Billing starts on':'Starts on'}<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
+      <label class="be-fixed" style="${sub?'display:none;':''}">Number of months <span class="muted">(for the course total)</span><input id="batch-months" type="number" min="1" max="36" value="${n}" oninput="batchMonthsInput()" placeholder="e.g. 4" /></label>
+      <label class="be-fixed" style="${sub?'display:none;':''}">Ends on <span class="muted">(optional)</span><input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(e?.ends_on||'')}" /></label>
     </div>
-    ${sec('3 · Fees','Monthly batches: type the fee per month (the total is worked out for you)')}
+    ${sec(4,'Fees')}
     <div class="form-grid be-3">
-      <label>Per-month fee (₹)<input id="batch-monthly" type="number" min="0" oninput="batchFeeCalc()" value="${e?.monthly_fee_amount??0}" /></label>
+      <label>Fee per month (₹)<input id="batch-monthly" type="number" min="0" oninput="batchFeeCalc()" value="${e?.monthly_fee_amount??0}" /></label>
       <label>Admission fee (₹)<input id="batch-adm" type="number" min="0" oninput="batchFeeCalc()" value="${e?.admission_fee??0}" /></label>
       <label>Material fee (₹)<input id="batch-mat" type="number" min="0" oninput="batchFeeCalc()" value="${e?.material_fee??0}" /></label>
     </div>
-    <div class="be-total"><div id="batch-fee-sum" style="font-size:13.5px;">Set the start date to see the course total.</div>
-      <div class="form-grid" style="margin:0;"><label>…or type the whole course total and I'll set the monthly fee<input id="batch-total" type="number" min="0" oninput="batchFeeFromTotal()" placeholder="Total (₹)" /></label></div></div>
-    <div class="form-grid"><label>One-time (pay-in-full) fee (₹) <span class="muted">— only for students who pay everything once</span><input id="batch-onetime" type="number" min="0" value="${e?.onetime_fee_amount??0}" /></label></div>
-    ${sec('4 · Options')}
-    <label class="be-toggle"><input type="checkbox" id="batch-adv" ${e?.advance_last_month?'checked':''} /><span><b>Collect first &amp; last month at admission</b><small class="muted">Switch off and this batch works as a normal month-by-month batch.</small></span></label>
-    ${sec('5 · Monthly subscription','Only students whose fee is paid up are allowed')}
-    <label class="be-toggle"><input type="checkbox" id="batch-sub" ${e?.sub_enabled?'checked':''} onchange="document.getElementById('be-subbox').style.display=this.checked?'':'none'" /><span><b>This is a monthly-subscription batch</b><small class="muted">After the due day each month, a student who has not paid up to that month is rejected. Works for Monthly students only.</small></span></label>
-    <div id="be-subbox" style="display:${e?.sub_enabled?'':'none'};margin:6px 0 10px;padding:10px;border:1px solid var(--border);border-radius:12px;">
-      <label>Due day of every month <span class="muted">(unpaid after this day → rejected)</span><input id="batch-subday" type="number" min="1" max="28" value="${e?.sub_due_day??10}" style="max-width:110px;" /></label>
-      <div class="muted" style="font-size:12.5px;margin:6px 0 4px;">Reject unpaid students when they:</div>
-      <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="batch-sub-out" style="width:auto;" ${e?(e.sub_block_out!==false?'checked':''):'checked'} /> go OUT at the gate</label>
-      <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="batch-sub-in" style="width:auto;" ${e?(e.sub_block_in?'checked':''):'checked'} /> come IN at the gate <span class="muted">(a student outside cannot return while unpaid — use "Allow for days" for exceptions)</span></label>
-      <label style="display:flex;gap:8px;align-items:center;"><input type="checkbox" id="batch-sub-leave" style="width:auto;" ${e?(e.sub_block_leave!==false?'checked':''):'checked'} /> get a new leave pass</label>
+    <div class="be-total"><div id="batch-fee-sum" style="font-size:13.5px;">Set the start date to see the total.</div>
+      <div class="form-grid be-fixed" style="margin:0;${sub?'display:none;':''}"><label>…or type the whole course total and I'll set the monthly fee<input id="batch-total" type="number" min="0" oninput="batchFeeFromTotal()" /></label></div></div>
+    <div class="form-grid be-fixed" style="${sub?'display:none;':''}"><label>One-time (pay-in-full) fee (₹) <span class="muted">— only for students who pay everything once</span><input id="batch-onetime" type="number" min="0" value="${e?.onetime_fee_amount??0}" /></label></div>
+    <div class="be-subonly" style="${sub?'':'display:none;'}">
+      ${sec(5,'Gate rules','After the due day each month, an unpaid student is…')}
+      <div class="form-grid" style="margin:0 0 4px;"><label>Due day of every month <span class="muted">(1–28)</span><input id="batch-subday" type="number" min="1" max="28" value="${e?.sub_due_day??10}" /></label></div>
+      <div class="be-rules">
+        ${rule('batch-sub-out',e?e.sub_block_out!==false:true,'Rejected when going OUT','The gatekeeper cannot mark them out')}
+        ${rule('batch-sub-in',e?!!e.sub_block_in:true,'Rejected when coming IN','A student outside cannot return — use "Allow for days" for exceptions')}
+        ${rule('batch-sub-leave',e?e.sub_block_leave!==false:true,'No new leave pass','Staff cannot grant a leave pass')}
+      </div>
     </div>
+    ${sec(sub?6:5,'Options')}
+    <label class="be-toggle be-fixed" style="${sub?'display:none;':''}"><input type="checkbox" id="batch-adv" ${e?.advance_last_month?'checked':''} /><span><b>Collect first &amp; last month at admission</b><small class="muted">Switch off to make this batch work as normal per-month fees.</small></span></label>
     <div class="form-grid"><label>Status<select id="batch-active"><option value="true" ${e?.is_active!==false?'selected':''}>Active</option><option value="false" ${e?.is_active===false?'selected':''}>Inactive</option></select></label></div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="batch-save-btn" onclick="saveBatch()">${e?'Save changes':'Create batch'}</button></div>
   </div></div>`;
@@ -2968,9 +3019,11 @@ function batchCourseTotal(b){ const n=batchMonths(b).length; return (Number(b.mo
 function _bf(id){ return Number(document.getElementById(id)?.value||0)||0; }
 function _bfMonths(){ const n=parseInt(document.getElementById('batch-months')?.value,10); return batchMonths({starts_on:document.getElementById('batch-start')?.value||null,course_months:n>0?n:null,ends_on:document.getElementById('batch-end')?.value||null}).length; }
 function batchFeeCalc(){
+  const sub=!!document.getElementById('batch-sub')?.checked;
   const n=_bfMonths(), m=_bf('batch-monthly'), a=_bf('batch-adm'), t=_bf('batch-mat');
   const el=document.getElementById('batch-fee-sum'), tot=document.getElementById('batch-total');
   if(!el) return;
+  if(sub){ el.innerHTML=`Students pay <b>${fmtMoney(m)}</b> every month${(a||t)?`, plus one-time admission ${fmtMoney(a)} and material ${fmtMoney(t)}`:''}. No course length or total.`; return; }
   if(!document.getElementById('batch-start')?.value){ el.textContent='Set the start date to see the course total.'; return; }
   const total=m*n+a+t; el.innerHTML=`${n} month${n===1?'':'s'} × ${fmtMoney(m)} + ${fmtMoney(a)} + ${fmtMoney(t)} = <b>${fmtMoney(total)}</b>`;
   if(tot&&document.activeElement!==tot) tot.value=total||'';
@@ -2988,7 +3041,7 @@ async function saveBatch(){
   const monthly_fee_amount=Number(document.getElementById('batch-monthly').value||0);
   const onetime_fee_amount=Number(document.getElementById('batch-onetime').value||0);
   const starts_on=document.getElementById('batch-start').value||null;
-  const ends_on=document.getElementById('batch-end').value||null;
+  const ends_on=document.getElementById('batch-sub')?.checked?null:(document.getElementById('batch-end').value||null);
   const description=document.getElementById('batch-description').value.trim();
   const is_active=document.getElementById('batch-active').value==='true';
   if(state.modal?.editBatchId && state.batches.find(b=>b.id===state.modal.editBatchId)?.is_archived){toast('Restore this batch before editing.','error');return;}
@@ -3001,7 +3054,7 @@ async function saveBatch(){
   const cmv=parseInt(document.getElementById('batch-months')?.value,10); const subOn=!!document.getElementById('batch-sub')?.checked, subDay=Math.min(28,Math.max(1,parseInt(document.getElementById('batch-subday')?.value,10)||10));
   if(subOn&&!document.getElementById('batch-start')?.value){ toast('A subscription batch needs a start date.','error'); return; }
   const subFields={sub_enabled:subOn,sub_due_day:subDay,sub_block_out:!!document.getElementById('batch-sub-out')?.checked,sub_block_in:!!document.getElementById('batch-sub-in')?.checked,sub_block_leave:!!document.getElementById('batch-sub-leave')?.checked};
-  const withFees=Object.assign({},details,subFields,{course_months:cmv>0?cmv:null,admission_fee,material_fee,advance_last_month:!!document.getElementById('batch-adv')?.checked});
+  const withFees=Object.assign({},details,subFields,{course_months:(!subOn&&cmv>0)?cmv:null,admission_fee,material_fee,advance_last_month:!subOn&&!!document.getElementById('batch-adv')?.checked});
   const doSave=d=>state.modal.editBatchId?sbUpdate('batches',`?id=eq.${encodeURIComponent(state.modal.editBatchId)}`,d):sbInsert('batches',d);
   try{
     if(state._feeCols===false){ if(admission_fee||material_fee) toast('Admission/material fees were NOT saved — run migration-v42.sql first.','error'); await doSave(details); }
@@ -6397,9 +6450,11 @@ function monthlyStatusFor(studentId){
 const MONTH_GRACE_DAYS=10;   // a month counts as OVERDUE this many days after it starts
 function batchMonths(b){
   if(!b||!b.starts_on) return [];
-  const st=new Date(b.starts_on+'T00:00:00'); const cm=parseInt(b.course_months,10);
+  const st=new Date(b.starts_on+'T00:00:00'); const cm=parseInt(b.course_months,10); const today=new Date();
   let count;
-  if(cm>0) count=Math.min(cm,36);   // the number typed by the admin always wins
+  if(b.sub_enabled){   // monthly subscription: no fixed length — months run from the start through the current month
+    count=Math.max(1,Math.min(60,(today.getFullYear()-st.getFullYear())*12+today.getMonth()-st.getMonth()+1));
+  }else if(cm>0) count=Math.min(cm,36);   // the number typed by the admin always wins
   else { const en=b.ends_on?new Date(b.ends_on+'T00:00:00'):new Date(st.getFullYear(),st.getMonth()+5,1);
     count=Math.min(36,Math.max(1,(en.getFullYear()-st.getFullYear())*12+en.getMonth()-st.getMonth()+1)); }
   const out=[]; let y=st.getFullYear(), m=st.getMonth();
@@ -6427,12 +6482,12 @@ function subStatus(s){
   try{
     const b=state.batches.find(x=>x.id===s.batch_id);
     if(!b||!b.sub_enabled||s.fee_mode!=='monthly'||s.archived||!b.starts_on) return {enforced:false};
-    const n=Math.max(1,Math.min(36,batchMonths(b).length)), st=new Date(b.starts_on+'T00:00:00'), t=new Date();
+    const n=b.sub_enabled?100000:Math.max(1,Math.min(36,batchMonths(b).length)), st=new Date(b.starts_on+'T00:00:00'), t=new Date();
     let el=(t.getFullYear()*12+t.getMonth())-(st.getFullYear()*12+st.getMonth())+1;
     if(t.getDate()<=(Number(b.sub_due_day)||10)) el--;
     el=Math.max(0,Math.min(n,el));
     const fee=Number(s.fee_total)||0; let req=0;
-    if(el>=1) req=(Number(s.admission_fee)||0)+(Number(s.material_fee)||0)+fee*el+((b.advance_last_month&&n>1&&el<n)?fee:0);
+    if(el>=1) req=(Number(s.admission_fee)||0)+(Number(s.material_fee)||0)+fee*el+((b.advance_last_month&&!b.sub_enabled&&n>1&&el<n)?fee:0);
     const paid=Number(s.fee_paid)||0, unpaid=paid<req, exempt=!!s.sub_exempt_until&&s.sub_exempt_until>=localDateStr();
     return {enforced:true,unpaid,exempt,blocked:unpaid&&!exempt,due:Math.max(0,req-paid),exempt_until:s.sub_exempt_until,block_out:b.sub_block_out!==false,block_in:!!b.sub_block_in,block_leave:b.sub_block_leave!==false};
   }catch(e){ return {enforced:false}; }
@@ -6476,7 +6531,7 @@ function monthLedger(s){
   const now=new Date(), rows=months.map(m=>({key:m.key,label:m.label,start:m.start,paid:explicit[m.key]||0,fee}));
   const extras=[]; [['admission','Admission',s.admission_fee],['material','Material',s.material_fee]].forEach(([k,lb,a])=>{ a=Number(a)||0; if(a>0) extras.push({key:k,label:lb,paid:explicit[k]||0,fee:a,extra:true,overdue:false}); });
   extras.forEach(r=>{ if(pool>0&&r.paid<r.fee){ const t=Math.min(pool,r.fee-r.paid); r.paid+=t; pool-=t; } r.status=r.paid>=r.fee?'paid':r.paid>0?'partial':'due'; r.remaining=Math.max(0,r.fee-r.paid); });   // one-time charges are settled first
-  const adv=!!(batch&&batch.advance_last_month)&&rows.length>1;   // first + last month are collected at admission
+  const adv=!!(batch&&batch.advance_last_month&&!batch.sub_enabled)&&rows.length>1;   // first + last month are collected at admission
   if(adv){ rows[0].advance=true; rows[rows.length-1].advance=true; }
   const fillOrder=adv?[rows[0],rows[rows.length-1]].concat(rows.slice(1,-1)):rows;
   fillOrder.forEach(r=>{ if(pool>0&&r.paid<fee){ const t=Math.min(pool,fee-r.paid); r.paid+=t; pool-=t; } });   // old/untagged payments fill the oldest gaps first
@@ -6501,7 +6556,7 @@ function monthSummaryHTML(s){
   const l=monthLedger(s); if(!l) return '';
   const dueTxt=dueMonthsText(s);
   return `<div class="card" style="margin:10px 0;"><b>📅 Monthly fee</b>
-    <div style="font-size:13px;margin-top:4px;">${fmtMoney(l.fee)} per month · course total <b>${fmtMoney(l.courseTotal)}</b> · paid <b class="text-paid">${fmtMoney(l.coursePaid)}</b> · left <b class="${l.courseLeft>0?'text-due':'text-paid'}">${fmtMoney(l.courseLeft)}</b></div>
+    <div style="font-size:13px;margin-top:4px;">${(state.batches.find(b=>b.id===s.batch_id)||{}).sub_enabled?`${fmtMoney(l.fee)} every month (subscription) · paid so far <b class="text-paid">${fmtMoney(l.coursePaid)}</b>`:`${fmtMoney(l.fee)} per month · course total <b>${fmtMoney(l.courseTotal)}</b> · paid <b class="text-paid">${fmtMoney(l.coursePaid)}</b> · left <b class="${l.courseLeft>0?'text-due':'text-paid'}">${fmtMoney(l.courseLeft)}</b>`}</div>
     <div style="font-size:13px;margin-top:3px;">${l.caughtUp?'<span class="text-paid">Paid up to date ✓</span>':`<span class="text-due">Due now: ${fmtMoney(l.dueAmount)}</span> <span class="muted">(${esc(dueTxt)})</span>`}</div>
     <div class="muted" style="font-size:12px;margin-top:3px;">Payments fill admission, then material, then the oldest unpaid months automatically.</div></div>`;
 }
