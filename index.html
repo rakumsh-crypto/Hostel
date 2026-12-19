@@ -178,6 +178,7 @@ a{color:var(--primary);}
 .be-kind small{color:var(--muted);font-size:12px;line-height:1.35;}
 .be-kind-ico{font-size:22px;}
 .be-kind.on{border-color:var(--primary);background:var(--primary-soft);box-shadow:0 0 0 3px rgba(99,102,241,.12);}
+.bk-av{background-repeat:no-repeat;border-radius:12px;flex:none;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;background-size:cover;background-position:center;cursor:zoom-in;}
 .be-rules{display:grid;gap:8px;margin-top:8px;}
 .be-rule{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface);}
 .be-rule input{width:20px;height:20px;flex:none;margin-top:2px;padding:0;accent-color:#4f46e5;}
@@ -612,7 +613,7 @@ button.ver-badge{cursor:pointer;}
 .book-status{display:inline-block;border-radius:20px;padding:4px 9px;font-size:11px;font-weight:700;white-space:nowrap;}
 .book-status.eligible{color:#8C5A00;background:#FFF4D6;}
 .book-status.given{color:#0C7E59;background:#E0F8EC;}
-@media(max-width:580px){.book-person{flex-basis:100%}.book-actions{width:100%;justify-content:flex-start;margin-left:0}.book-filters .search-input,.book-filters select{flex:1 1 100%;min-width:0}.book-line{align-items:flex-start;flex-wrap:wrap}.book-metrics{gap:6px}.book-metric{padding:9px}.book-metric strong{font-size:19px}}
+@media(max-width:580px){.book-person{flex-basis:100%}.book-actions{width:100%;justify-content:flex-start;margin-left:0}.book-filters .search-input,.book-filters select{flex:1 1 100%;min-width:0}.book-line{align-items:flex-start;flex-wrap:wrap}.book-line.has-av .book-person{flex-basis:calc(100% - 76px)}.book-metrics{gap:6px}.book-metric{padding:9px}.book-metric strong{font-size:19px}}
 </style>
 </head>
 <body>
@@ -1301,6 +1302,7 @@ function paintGuestPhotos(){
 }
 function runPostRenderEffects(){
   try{ paintGuestPhotos(); }catch(e){}
+  try{ paintBookPhotos(); }catch(e){}
   if (state.modal && state.modal.type==='profile'){
     renderQRInto('qr-canvas-holder', state.modal.student.roll_no);
     applyPhoto('profile-photo-holder', state.modal.student, state.modal);
@@ -1580,11 +1582,54 @@ async function loadAllForRole(){
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
   if (state.user.role!=='gatekeeper') await Promise.all([loadVerifyCounts(),loadReceivers()]);
-  Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
+  Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadFeeRequests():Promise.resolve()),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
   startBellPoll();
   startAutoSync();
 }
 
+/* ---------- Price-change requests (staff → admin approval) ---------- */
+async function loadFeeRequests(){
+  try{ state.feeReqs=(await sbRpc('fee_change_list',{}))||[]; state._feeReqOn=true; }catch(e){ state.feeReqs=[]; state._feeReqOn=false; return; }
+  if(state.user&&state.user.role!=='admin'){ try{ state.feeAdmins=(await sbRpc('fee_change_admins',{}))||[]; }catch(e){ state.feeAdmins=[]; } }
+}
+function feeReqPending(){ return (state.feeReqs||[]).filter(r=>r.status==='pending'); }
+function feeReqToggle(){
+  const box=document.getElementById('f-feereq'); if(!box) return;
+  const ex=state.modal&&state.modal.existing; const v=Number(document.getElementById('f-feetotal')?.value);
+  box.style.display=(ex&&Number.isFinite(v)&&v!==(Number(ex.fee_total)||0))?'':'none';
+}
+function feeReqPanelHTML(s,readmit){
+  if(!s||!s.id||readmit||!state._feeReqOn||!state.user||state.user.role==='admin') return '';
+  const admins=state.feeAdmins||[];
+  return `<div id="f-feereq" class="card" style="display:none;margin:8px 0;background:#fffbeb;border-color:#fde68a;">
+    <b>💬 Price change needs an admin's approval</b>
+    <div class="muted" style="font-size:12.5px;margin:2px 0 8px;">The price stays <b>${fmtMoney(Number(s.fee_total)||0)}</b> until the admin approves. Other changes on this form are saved now.</div>
+    <div class="form-grid"><label>Send to admin<select id="f-feereq-to"><option value="">Choose admin…</option>${admins.map(a=>`<option value="${escAttr(a.id)}">${esc(a.name||'Admin')}</option>`).join('')}</select></label>
+    <label>Remark / reason<textarea id="f-feereq-note" rows="2" maxlength="300" placeholder="e.g. Student says he discussed a discount with the admin"></textarea></label></div></div>`;
+}
+function feeReqCardHTML(s){
+  if(!state._feeReqOn||!s) return '';
+  const list=(state.feeReqs||[]).filter(r=>r.student_id===s.id); if(!list.length) return '';
+  const isAdmin=state.user.role==='admin';
+  return list.slice(0,3).map(r=>{
+    const arrow=`${fmtMoney(r.old_total)} → <b>${fmtMoney(r.new_total)}</b>`;
+    if(r.status==='pending') return `<div class="card" style="margin:10px 0;border-color:#fde68a;background:#fffbeb;"><b>⏳ Price change waiting for ${esc(r.to_admin_name||'admin')}</b>
+      <div style="font-size:13px;margin-top:3px;">${arrow} · asked by ${esc(r.requested_by_name||'staff')}<br><span class="muted">“${esc(r.remark)}”</span></div>
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">${isAdmin?`<button class="btn btn-primary btn-sm" onclick="decideFeeReq('${escAttr(r.id)}',true)">✓ Approve</button><button class="btn btn-secondary btn-sm" onclick="decideFeeReq('${escAttr(r.id)}',false)">Reject</button>`:''}<button class="btn btn-ghost btn-sm" onclick="cancelFeeReq('${escAttr(r.id)}')">Cancel request</button></div></div>`;
+    if(r.status==='cancelled') return '';
+    const ok=r.status==='approved';
+    return `<div class="card" style="margin:10px 0;border-color:${ok?'#a7f3d0':'#fecaca'};background:${ok?'#ecfdf5':'#fef2f2'};"><b>${ok?'✓ Price change approved':'✗ Price change rejected'}</b> <span class="muted">by ${esc(r.decided_by_name||'admin')}</span>
+      <div style="font-size:13px;margin-top:3px;">${arrow}${r.decision_note?`<br><span class="muted">${esc(r.decision_note)}</span>`:''}</div></div>`;
+  }).join('');
+}
+function decideFeeReq(id,ok){
+  const r=(state.feeReqs||[]).find(x=>x.id===id); if(!r) return;
+  confirmAction(`${ok?'Approve':'Reject'} the price change for ${r.student_name}: ${fmtMoney(r.old_total)} → ${fmtMoney(r.new_total)}?\nRemark: ${r.remark}`,async()=>{
+    try{ await sbRpc('fee_change_decide',{p_id:id,p_approve:!!ok,p_note:ok?'':'Rejected'}); await Promise.allSettled([loadFeeRequests(),loadStudents(),loadActivity()]); refreshBellBadge(); update(); toast(ok?'Approved — the price is changed.':'Rejected.','success'); }
+    catch(e){ toast(e.message,'error'); }
+  });
+}
+function cancelFeeReq(id){ confirmAction('Cancel this price-change request?',async()=>{ try{ await sbRpc('fee_change_cancel',{p_id:id}); await loadFeeRequests(); refreshBellBadge(); update(); toast('Request cancelled.','success'); }catch(e){ toast(e.message,'error'); } }); }
 async function refreshFinancialSummaries(){
   await Promise.allSettled([loadCurrentMonthCollections(),loadTotalDiscounts(),loadMonthlyPaymentStatus(),loadVerifyCounts(),loadMonthPay()]);
 }
@@ -2100,7 +2145,7 @@ function exportMissing(){
 }
 function oldWithoutRoll(){
   if(!oldColsOn()) return [];
-  return (state.students||[]).filter(x=>!x.archived&&!x.old_roll_no&&x.fee_mode==='monthly'&&Number(x.admission_fee)===0&&Number((state.batches.find(b=>b.id===x.batch_id)||{}).admission_fee)>0);
+  return (state.students||[]).filter(x=>!x.archived&&!x.old_roll_no&&!x.old_review&&x.fee_mode==='monthly'&&Number(x.admission_fee)===0&&Number((state.batches.find(b=>b.id===x.batch_id)||{}).admission_fee)>0);
 }
 function oldWithoutRollCardHTML(){
   const l=oldWithoutRoll(), pend=(state.students||[]).filter(x=>!x.archived&&x.old_review==='pending');
@@ -3141,6 +3186,7 @@ function applyBatchFeeAmount(){
   const mode = document.getElementById('f-feemode').value;
   const amount = mode==='monthly' ? batch.monthly_fee_amount : batch.onetime_fee_amount;
   if(amount != null && Number.isFinite(Number(amount)))document.getElementById('f-feetotal').value=amount;
+  feeReqToggle();
   const w=document.getElementById('f-extra-wrap'); if(w) w.style.display=mode==='monthly'?'':'none';
   if(w&&mode==='monthly'&&!(state.modal&&state.modal.existing&&!state.modal.readmit)) { const old=document.getElementById('f-old')?.checked; document.getElementById('f-adm').value=old?0:(Number(batch.admission_fee)||0); document.getElementById('f-mat').value=Number(batch.material_fee)||0; }
 }
@@ -3148,10 +3194,11 @@ function applyBatchFeeAmount(){
 function oldColsOn(){ return !!(state.students&&state.students[0]&&('old_roll_no' in state.students[0])); }
 function oldRollFieldsHTML(pfx,nameGetter){
   return `<div class="card" style="margin:6px 0 10px;background:var(--surface-2,#f8fafc);">
-    <label>Old roll number <span class="muted">(the roll this person had before — proof of being an old student)</span>
+    <p class="muted" style="margin:0 0 6px;font-size:12.5px;">Give the <b>old roll number</b>, or a <b>reason</b>, or both — at least one is needed. The old roll is optional.</p>
+    <label>Old roll number <span class="muted">(optional — the roll this person had before)</span>
       <div style="display:flex;gap:8px;"><input id="${pfx}-roll" maxlength="30" placeholder="e.g. VGA123" onblur="oldRollCheck('${pfx}')" style="flex:1;" /><button type="button" class="btn btn-secondary btn-sm" onclick="oldRollCheck('${pfx}')">Check</button></div></label>
     <div id="${pfx}-res" style="margin:6px 0;font-size:13px;"></div>
-    <label>Note <span class="muted" id="${pfx}-notehint">(required if the roll is not in the Recycle bin)</span><textarea id="${pfx}-note" rows="2" maxlength="300" placeholder="Why is admission waived? e.g. stayed 2023-24, records lost"></textarea></label></div>`;
+    <label>Note <span class="muted" id="${pfx}-notehint">(required if there is no old roll)</span><textarea id="${pfx}-note" rows="2" maxlength="300" placeholder="Why is admission waived? e.g. stayed 2023-24, records lost, special concession"></textarea></label></div>`;
 }
 state._oldLookup=state._oldLookup||{};
 async function oldRollCheck(pfx){
@@ -3164,17 +3211,18 @@ async function oldRollCheck(pfx){
     else if(r.claimed_by) res.innerHTML=`<span class="text-due">❌ This old roll was already used for ${esc(r.claimed_by)}. One old roll can be used only once.</span>`;
     else if(r.found){ const diff=nm&&r.name&&nm.split(/\s+/)[0]!==String(r.name).toLowerCase().split(/\s+/)[0];
       res.innerHTML=`<span class="text-paid">✓ Found in Recycle bin:</span> <b>${esc(r.name)}</b>${r.father_name?' · S/o '+esc(r.father_name):''}${r.batch?' · '+esc(r.batch):''}${r.left_on?' · left '+esc(String(r.left_on).slice(0,10)):''}<br>${diff?'<span style="color:#b45309;">⚠ The name is different from this student — make sure it is the same person.</span>':'<span class="muted">Is this the same person?</span>'}`; }
-    else res.innerHTML=`<span style="color:#b45309;">⚠ Not found in the Recycle bin. Write the reason below — the admin will review it.</span>`;
+    else res.innerHTML=`<span style="color:#b45309;">⚠ Not found in the Recycle bin — it will be marked unverified and the admin will review it. A reason is helpful.</span>`;
     return r;
   }catch(e){ res.innerHTML=`<span class="text-due">${esc(e.message)}${/function|schema cache/i.test(e.message)?' — run migration-v44.sql':''}</span>`; return null; }
 }
 async function oldClaimFrom(pfx){   // validates the fields; returns {roll,note} or null (and toasts why)
   const roll=(document.getElementById(pfx+'-roll')?.value||'').trim(), note=(document.getElementById(pfx+'-note')?.value||'').trim();
-  if(!roll){ toast('Enter the old roll number to waive admission.','error'); return null; }
-  const r=await oldRollCheck(pfx); if(!r) return null;
-  if(r.found&&!r.archived){ toast('That roll belongs to an active student.','error'); return null; }
-  if(r.claimed_by){ toast('That old roll was already used for '+r.claimed_by+'.','error'); return null; }
-  if(!(r.found&&r.archived)&&note.length<5){ toast('Not in the Recycle bin — write why admission is waived.','error'); return null; }
+  if(!roll&&note.length<5){ toast('Enter the old roll number, or write the reason for waiving admission (at least one).','error'); return null; }
+  if(roll){
+    const r=await oldRollCheck(pfx); if(!r) return null;
+    if(r.found&&!r.archived){ toast('That roll belongs to an active student.','error'); return null; }
+    if(r.claimed_by){ toast('That old roll was already used for '+r.claimed_by+'.','error'); return null; }
+  }
   return {roll,note};
 }
 function toggleOldBox(){ const on=document.getElementById('f-old')?.checked; const b=document.getElementById('f-oldbox'); if(b) b.style.display=on?'':'none'; }
@@ -3203,15 +3251,15 @@ async function oldReview(studentId,action){
 function oldStudentCardHTML(s){
   if(!oldColsOn()) return '';
   const isAdmin=state.user.role==='admin';
-  if(s.old_roll_no){
+  if(s.old_roll_no||s.old_review){
     const bad=s.old_review==='pending';
-    return `<div class="card" style="margin:10px 0;border-color:${bad?'#fde68a':'#a7f3d0'};background:${bad?'#fffbeb':'#ecfdf5'};"><b>🎓 Old student</b> <span class="muted">— admission waived</span>
-      <div style="font-size:13px;margin-top:4px;">Old roll: <b>${esc(s.old_roll_no)}</b> · ${s.old_verified?'<span class="text-paid">✓ verified from Recycle bin</span>':'<span style="color:#b45309;">⚠ unverified</span>'}${s.old_student_note?`<br><span class="muted">Note: ${esc(s.old_student_note)}</span>`:''}<br><span class="muted">Marked by ${esc(s.old_marked_by||'—')}${s.old_marked_at?' · '+esc(fmtTime(s.old_marked_at)):''}</span>${bad?'<br><b style="color:#b45309;">Waiting for admin review</b>':''}</div>
+    return `<div class="card" style="margin:10px 0;border-color:${bad?'#fde68a':'#a7f3d0'};background:${bad?'#fffbeb':'#ecfdf5'};"><b>🎓 Admission waived</b> <span class="muted">— ${s.old_roll_no?'old student':'special case'}</span>
+      <div style="font-size:13px;margin-top:4px;">${s.old_roll_no?`Old roll: <b>${esc(s.old_roll_no)}</b> · ${s.old_verified?'<span class="text-paid">✓ verified from Recycle bin</span>':'<span style="color:#b45309;">⚠ unverified</span>'}`:'<span style="color:#b45309;">No old roll — waived with a reason</span>'}${s.old_student_note?`<br><span class="muted">Note: ${esc(s.old_student_note)}</span>`:''}<br><span class="muted">Marked by ${esc(s.old_marked_by||'—')}${s.old_marked_at?' · '+esc(fmtTime(s.old_marked_at)):''}</span>${bad?'<br><b style="color:#b45309;">Waiting for admin review</b>':''}</div>
       ${isAdmin?`<div style="margin-top:8px;display:flex;gap:6px;">${bad?`<button class="btn btn-primary btn-sm" onclick="oldReview('${escAttr(s.id)}','approve')">✓ Approve</button>`:''}<button class="btn btn-secondary btn-sm" onclick="oldReview('${escAttr(s.id)}','revoke')">Revoke</button></div>`:''}</div>`;
   }
   const b=state.batches.find(x=>x.id===s.batch_id);
   if(s.fee_mode==='monthly'&&b&&Number(b.admission_fee)>0&&Number(s.admission_fee)>0&&(isAdmin||canDo('add_student')))
-    return `<div style="margin:8px 0;"><button class="btn btn-secondary btn-sm" onclick="openOldMark('${escAttr(s.id)}')">🎓 Mark as old student (waive admission)</button></div>`;
+    return `<div style="margin:8px 0;"><button class="btn btn-secondary btn-sm" onclick="openOldMark('${escAttr(s.id)}')">🎓 Waive admission (old student / reason)</button></div>`;
   return '';
 }
 function onOldStudentToggle(){
@@ -3429,14 +3477,15 @@ function studentFormModalHTML(existing, contacts){
           <option value="onetime" ${(s.fee_mode||'onetime')==='onetime'?'selected':''}>One-time</option>
           <option value="monthly" ${s.fee_mode==='monthly'?'selected':''}>Monthly</option>
         </select></label>
-        <label>Fee amount (₹) <span class="muted">(per month if Monthly)</span><input id="f-feetotal" type="number" value="${initialFeeAmount}" /></label>
+        <label>Fee amount (₹) <span class="muted">(per month if Monthly)</span><input id="f-feetotal" type="number" value="${initialFeeAmount}" oninput="feeReqToggle()" /></label>
       </div>
+      ${feeReqPanelHTML(existing?s:null,readmit)}
       ${state._feeCols===true?`<div id="f-extra-wrap" style="display:${s.fee_mode==='monthly'?'':'none'};">
         <div class="form-grid two-col">
           <label>Admission fee (₹)<input id="f-adm" type="number" min="0" value="${s.admission_fee!=null?s.admission_fee:(primaryBatch?.admission_fee??0)}" /></label>
           <label>Material fee (₹)<input id="f-mat" type="number" min="0" value="${s.material_fee!=null?s.material_fee:(primaryBatch?.material_fee??0)}" /></label>
         </div>
-        ${oldColsOn()?(readmit?'':(s.old_roll_no?`<div class="muted" style="font-size:12.5px;margin:2px 0 10px;">🎓 Old student — old roll <b>${esc(s.old_roll_no)}</b>${s.old_verified?' (verified)':' (unverified)'}. Change it from the student profile (admin).<input type="checkbox" id="f-old" checked disabled style="display:none;" /></div>`:`<label style="display:flex;gap:8px;align-items:center;margin:2px 0 10px;"><input type="checkbox" id="f-old" style="width:auto;" onchange="onOldStudentToggle()" /> Old student — waive admission (old roll number required)</label><div id="f-oldbox" style="display:none;">${oldRollFieldsHTML('f')}</div>`)):`<label style="display:flex;gap:8px;align-items:center;margin:2px 0 10px;"><input type="checkbox" id="f-old" style="width:auto;" ${(existing&&!readmit&&Number(s.admission_fee)===0&&Number(primaryBatch?.admission_fee)>0)?'checked':''} onchange="onOldStudentToggle()" /> Old student — admission charge waived</label>`}
+        ${oldColsOn()?(readmit?'':((s.old_roll_no||s.old_review)?`<div class="muted" style="font-size:12.5px;margin:2px 0 10px;">🎓 Admission waived${s.old_roll_no?` — old roll <b>${esc(s.old_roll_no)}</b>${s.old_verified?' (verified)':' (unverified)'}`:''}${s.old_student_note?` — ${esc(s.old_student_note)}`:''}. Change it from the student profile (admin).<input type="checkbox" id="f-old" checked disabled style="display:none;" /></div>`:`<label style="display:flex;gap:8px;align-items:center;margin:2px 0 10px;"><input type="checkbox" id="f-old" style="width:auto;" onchange="onOldStudentToggle()" /> Waive admission (old student / special case) — old roll or a reason</label><div id="f-oldbox" style="display:none;">${oldRollFieldsHTML('f')}</div>`)):`<label style="display:flex;gap:8px;align-items:center;margin:2px 0 10px;"><input type="checkbox" id="f-old" style="width:auto;" ${(existing&&!readmit&&Number(s.admission_fee)===0&&Number(primaryBatch?.admission_fee)>0)?'checked':''} onchange="onOldStudentToggle()" /> Old student — admission charge waived</label>`}
       
       </div>`:''}
 
@@ -3525,7 +3574,16 @@ async function submitStudentForm(){
     payload.admission_fee=originalRollNo?(Number(state.modal.existing?.admission_fee)||0):bAdm;   // the database zeroes it together with the old-roll proof
     if(feeMode!=='monthly'){ toast('Admission waiver applies to Monthly students.','error'); return; }
   }
-  const args = { rollNo, name, payload, originalRollNo, photoFile, cashPaid, onlinePaid, initUid, initBank, selectedBatchIds, cashRecv, bankRecv, readmit, oldClaim };
+  let feeReq=null;
+  { const ex=state.modal.existing;
+    if(originalRollNo&&!readmit&&ex&&ex.id&&state._feeReqOn&&state.user.role!=='admin'&&feeTotal!==(Number(ex.fee_total)||0)){
+      const to=document.getElementById('f-feereq-to')?.value||'', note=(document.getElementById('f-feereq-note')?.value||'').trim();
+      if(!to){ toast('Choose the admin who should approve the price change.','error'); document.getElementById('f-feereq-to')?.focus(); return; }
+      if(note.length<5){ toast('Write a remark for the admin (at least 5 letters).','error'); document.getElementById('f-feereq-note')?.focus(); return; }
+      feeReq={id:ex.id,to,note,newTotal:feeTotal};
+      payload.fee_total=Number(ex.fee_total)||0;   // the price stays as it is until the admin approves
+    } }
+  const args = { rollNo, name, payload, originalRollNo, photoFile, cashPaid, onlinePaid, initUid, initBank, selectedBatchIds, cashRecv, bankRecv, readmit, oldClaim, feeReq };
 
   // Hard block: roll number already belongs to someone else — checked via RPC so this
   // works correctly even for accountants without recycle-bin viewing permission (a direct
@@ -3553,12 +3611,12 @@ async function submitStudentForm(){
   }
   await actuallySubmitStudent(args);
 }
-async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, photoFile, cashPaid, onlinePaid, initUid, initBank, selectedBatchIds=[], cashRecv='', bankRecv='', readmit=null, oldClaim=null }){
+async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, photoFile, cashPaid, onlinePaid, initUid, initBank, selectedBatchIds=[], cashRecv='', bankRecv='', readmit=null, oldClaim=null, feeReq=null }){
   if(originalRollNo && !canDo('edit_student')){toast('Student edit permission denied.','error');return;}
   if(!originalRollNo && !canDo('add_student')){toast('Student registration permission denied.','error');return;}
   const btn = document.getElementById('student-save-btn');
   if(btn){btn.disabled=true;btn.textContent='Saving…';}
-  let savedStudent=false;
+  let savedStudent=false, feeReqSent=false;
   const warnings=[];
   try{
     await verifyFreshStaffPermission(originalRollNo?'edit_student':'add_student');
@@ -3596,6 +3654,10 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
       try{ const r=await _oldMarkRpc(row.id,oldClaim); if(r&&r.review==='pending') warnings.push('Old-student claim is waiting for the admin to review.'); }
       catch(e){ warnings.push('Admission was NOT waived: '+e.message+(/function|schema cache/i.test(e.message)?' (run migration-v44.sql)':'')); }
     }
+    if(feeReq){
+      try{ await sbRpc('fee_change_request',{p_student_id:feeReq.id,p_new_total:feeReq.newTotal,p_to_admin:feeReq.to,p_remark:feeReq.note}); await loadFeeRequests(); feeReqSent=true; }
+      catch(e){ warnings.push('Price change was NOT sent: '+e.message); }
+    }
     if(photoFile){
       try{
         const path=await uploadStudentPhoto(row.id,photoFile);
@@ -3630,7 +3692,7 @@ async function actuallySubmitStudent({ rollNo, name, payload, originalRollNo, ph
     }
     if(warnings.length){
       toast(`${name} SAVED (roll ${rollNo}); additional operations need attention: ${warnings.join('; ')}. Do not add the same roll again.`,'error');
-    }else toast(readmit?`${name} re-admitted${rollNo.toLowerCase()!==String(readmit.roll_no).toLowerCase()?' with new roll '+rollNo+' (old roll '+readmit.roll_no+')':''} — fee cycle restarted.`:originalRollNo?'Student updated successfully.':`${name} registered successfully.`,'success');
+    }else toast(readmit?`${name} re-admitted${rollNo.toLowerCase()!==String(readmit.roll_no).toLowerCase()?' with new roll '+rollNo+' (old roll '+readmit.roll_no+')':''} — fee cycle restarted.`:originalRollNo?(feeReqSent?'Student updated. The price change was sent to the admin for approval.':'Student updated successfully.'):`${name} registered successfully.`,'success');
   }catch(e){
     let message=String(e.message||'Save failed.');
     if(!savedStudent && /vga_students_read_scope|row-level security/i.test(message))
@@ -3861,7 +3923,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         </div>`).join('') : '<span class="muted">No contacts on file.</span>'}
       </div>
       <div class="profile-section-title">Fee &amp; payments</div>
-      ${oldStudentCardHTML(s)}${subProfileHTML(s)}
+      ${oldStudentCardHTML(s)}${feeReqCardHTML(s)}${subProfileHTML(s)}
       <div class="profile-grid">
         <div><span class="muted">Mode</span><div>${s.fee_mode==='monthly'?'Monthly':'One-time'}</div></div>
         <div><span class="muted">Amount</span><div>${fmtMoney(s.fee_total)}${s.fee_mode==='monthly'?' / month':''}${(Number(s.admission_fee)||Number(s.material_fee))?`<div class="muted" style="font-size:12px;">+ Admission ${fmtMoney(s.admission_fee||0)} · Material ${fmtMoney(s.material_fee||0)}</div>`:''}</div></div>
@@ -4980,6 +5042,11 @@ function alertItemsRaw(){
     if(n) items.push({key:`onetimeconv:${state.onetimeConversionDeadline}:${n}`,sev:2,icon:'💳',conv:true,title:`${n} one-time student${n===1?'':'s'} still unpaid after the last date`,sub:'Review & move them to Monthly (Staff → Fee settings)',roll:'',phone:'',msg:''}); }
   (state.tempGuests||[]).filter(g=>!g.left_at&&tgDays(g)<=1).forEach(g=>{const d=tgDays(g);
     items.push({key:`guest:${g.id}:${g.stay_until}:${d<0?1:0}`,sev:d<=0?3:2,icon:'🧳',guest:true,title:`${g.name} (temporary): stay ${tgWhen(g)}`,sub:`Room ${g.room||'—'}${g.father_name?' · S/o '+g.father_name:''} — mark as left or extend`,roll:'',phone:g.mobile||'',msg:vgMsg('guest',{},{name:g.name,date:fmtShortDate(g.stay_until)}).guardian});});
+  if(state._feeReqOn){ const me=state.user.id;
+    (state.feeReqs||[]).forEach(r=>{
+      if(state.user.role==='admin'&&r.status==='pending') items.push({key:'feereq:'+r.id,sev:3,icon:'💬',feereq:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks to change ${r.student_name}'s price ${fmtMoney(r.old_total)} → ${fmtMoney(r.new_total)}`,sub:`${r.roll_no} · for ${r.to_admin===me?'you':(r.to_admin_name||'admin')} · “${r.remark}”`});
+      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&r.decided_at&&(Date.now()-new Date(r.decided_at).getTime())<3*86400000) items.push({key:'feereqd:'+r.id,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status} by ${r.decided_by_name||'admin'}`,sub:`${fmtMoney(r.old_total)} → ${fmtMoney(r.new_total)}${r.decision_note?' · '+r.decision_note:''}`});
+    }); }
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
     items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:vgMsg('overdue',f,{name:nm,roll:rl})});});
   visibleStudents().filter(s=>!s.archived).forEach(s=>{const t=trialInfo(s);if(!t||t.days>2)return;
@@ -5030,7 +5097,7 @@ function alertsModalHTML(){
     const open=a.conv?`onclick="closeModal();openConvDue()"`:a.guest?`onclick="openTempList()"`:(!gate&&a.roll?`onclick="openStudentProfile('${escAttr(a.roll)}')"`:'');
     const resolving=state.alertResolving===a.key;
     return `<div class="dues-row" style="flex-wrap:wrap;"><div class="dues-main" ${open}><b>${a.icon} ${esc(a.title)}</b><small class="muted">${esc(a.sub)}</small></div>
-      <div class="dues-actions">${a.guest?callSmsHTML(a.phone,a.msg,''):contactIconsHTML(stuObj,a.msg||'',a.phone)}${state._resolveOn&&!resolving?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="startResolve('${escAttr(a.key)}')">✓ Resolve</button>`:''}</div>
+      <div class="dues-actions">${a.feereq?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="decideFeeReq('${escAttr(a.feereq)}',true)">✓ Approve</button><button class="dues-btn" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;" onclick="decideFeeReq('${escAttr(a.feereq)}',false)">Reject</button>`:a.guest?callSmsHTML(a.phone,a.msg,''):contactIconsHTML(stuObj,a.msg||'',a.phone)}${state._resolveOn&&!resolving&&!a.feereq?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="startResolve('${escAttr(a.key)}')">✓ Resolve</button>`:''}</div>
       ${resolving?`<div style="flex-basis:100%;margin-top:8px;"><input id="alert-note" class="search-input" style="width:100%" maxlength="300" placeholder="Note (optional) — what was done?" onkeydown="if(event.key==='Enter')saveResolve('${escAttr(a.key)}')" />
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0;">${['Guardian informed','Student returned','Extended leave','Handled','Not an issue'].map(t=>`<button class="link-btn" onclick="pickResolveNote('${t}')">${t}</button>`).join('')}</div>
         <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="saveResolve('${escAttr(a.key)}')">Save & resolve</button><button class="btn btn-ghost btn-sm" onclick="cancelResolve()">Cancel</button></div></div>`:''}
@@ -5105,11 +5172,11 @@ function grantLeaveModalHTML(rollNo){
         <label>Reason (optional)<input id="leave-reason" placeholder="e.g. Going home / completing hostel stay" /></label>
         <label id="leave-back-wrap">Leave type
           <select id="leave-plan" onchange="onLeavePlanChange()">
-            <option value="home">🏠 Going home — return by a date</option>
             <option value="sameday">🕘 Same-day return — back before 9 PM</option>
+            <option value="home">🏠 Going home — return by a date</option>
           </select>
-          <input type="date" id="leave-back" min="${dateStrPlus(1)}" style="margin-top:6px;" />
-          <small class="muted" id="leave-plan-note">Pick the date the student will be back. After that day the leave shows as overdue.</small></label>
+          <input type="date" id="leave-back" min="${dateStrPlus(1)}" style="margin-top:6px;display:none;" />
+          <small class="muted" id="leave-plan-note">The student must be back before 9 PM today. After 9 PM the leave shows as overdue and an alert is raised.</small></label>
         <p id="permanent-leave-warning" class="muted" style="display:none;color:var(--red);">Permanent exit: when the gatekeeper scans OUT, the exit is recorded and no incoming scan is allowed. The student stays in the active list until the admin archives them manually (e.g. after the refund is settled). All existing fee and attendance history remains saved.</p>
       </div>
       <div class="modal-actions">
@@ -5132,7 +5199,7 @@ async function submitGrantLeave(){
   const reason = document.getElementById('leave-reason').value.trim();
   const isPermanent=document.getElementById('leave-kind').value==='permanent';
   if (!rollNo){ toast('Choose a student.','error'); return; }
-  const plan=document.getElementById('leave-plan')?.value||'home';
+  const plan=document.getElementById('leave-plan')?.value||'sameday';
   const backPick=document.getElementById('leave-back')?.value||'';
   if(!isPermanent && plan==='home' && (!backPick || backPick<=localDateStr())){ toast('Choose the date the student will return (tomorrow or later), or pick Same-day return.','error'); return; }
   if(!isPermanent){ const stx=state.students.find(x=>String(x.roll_no).toLowerCase()===rollNo.toLowerCase()), sx=stx&&subStatus(stx);
@@ -5607,7 +5674,27 @@ async function loadBookRules(){
     const o=await sbSelect('app_settings','?key=like.book_online_*&select=key,value'); const f={};
     (o||[]).forEach(r=>{ if(r.value==='on') f[r.key.replace('book_online_','')]=true; }); state.bookOnline=f;
   }catch(e){ state.bookOnline={}; }
+  try{ const o=await sbSelect('app_settings','?key=like.book_photo_*&select=key,value'); const f={}; (o||[]).forEach(r=>{ if(r.value==='on') f[r.key.replace('book_photo_','')]=true; }); state.bookPhoto=f; }catch(e){ state.bookPhoto={}; }
 }
+function bookPhotoOn(id){ return !!(state.bookPhoto||{})[id]; }
+async function toggleBookPhoto(bookId,on){
+  if(state.user?.role!=='admin'){toast('Only the admin can change this.','error');return;}
+  try{
+    if(on) await sbUpsert('app_settings',{key:'book_photo_'+bookId,value:'on'},'key'); else await sbDelete('app_settings',`?key=eq.book_photo_${bookId}`);
+    state.bookPhoto=state.bookPhoto||{}; if(on)state.bookPhoto[bookId]=true; else delete state.bookPhoto[bookId];
+    update(); toast(on?'Student photos will show for this book.':'Photos hidden for this book.','success');
+  }catch(e){ toast(e.message,'error'); update(); }
+}
+function paintBookPhotos(){
+  document.querySelectorAll('.bk-av[data-sid]').forEach(async el=>{
+    if(el.dataset.done) return; el.dataset.done='1';
+    const st=(state.students||[]).find(x=>x.id===el.getAttribute('data-sid')); if(!st||!st.photo_path) return;
+    try{ const url=await getCachedPhotoUrl(st.photo_path); if(url&&el.isConnected){ el.style.backgroundImage=`url("${url}")`; el.textContent=''; el.dataset.url=url; } }catch(e){}
+  });
+}
+function bookPhotoZoom(el){ const u=el&&el.dataset&&el.dataset.url; if(u){ state.lightboxUrl=u; update(); } }
+function bookAvHTML(r,size){ const st=(state.students||[]).find(x=>x.id===r.student_id); size=size||52;
+  return `<div class="bk-av" data-sid="${escAttr(r.student_id)}" onclick="event.stopPropagation();bookPhotoZoom(this)" title="${st&&st.photo_path?'Tap to enlarge':'No photo on file'}" style="width:${size}px;height:${size}px;background:${avatarColor(r.name||'')};">${esc(initials(r.name||''))}</div>`; }
 function bookOnlineOn(id){ return !!(state.bookOnline||{})[id]; }
 function bookRule(id){ return (state.bookRules||{})[id]||null; }
 function bookPaid(s){ return Number(s.fee_paid)||0; }
@@ -5691,6 +5778,7 @@ function bookRuleCardHTML(book){
     <div class="manual-row"><input id="book-rule-min" class="manual-input" type="number" min="0" step="1" placeholder="Minimum paid ₹ (empty = no amount limit)" value="${rule?esc(rule.min):''}" ${isAdmin?'':'disabled'} />
       <label style="display:flex;gap:6px;align-items:center;white-space:nowrap;"><input id="book-rule-auto" type="checkbox" style="width:auto;" ${rule&&rule.auto?'checked':''} ${isAdmin?'':'disabled'} /> Mark eligible automatically</label>
       ${isAdmin?`<button class="btn btn-primary" onclick="saveBookRule('${escAttr(book.id)}')">Save rule</button>`:''}</div>
+    <label style="display:flex;gap:6px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);"><input type="checkbox" style="width:auto;" ${bookPhotoOn(book.id)?'checked':''} ${isAdmin?'':'disabled'} onchange="toggleBookPhoto('${escAttr(book.id)}',this.checked)" /> <span><b>📷 Show student photo</b> for this book — so you can match the face when handing it over (only this book)</span></label>
     <label style="display:flex;gap:6px;align-items:center;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border);"><input type="checkbox" style="width:auto;" ${bookOnlineOn(book.id)?'checked':''} ${isAdmin?'':'disabled'} onchange="toggleBookOnline('${escAttr(book.id)}',this.checked)" /> <span><b>Special book:</b> unlock Step 2 “Added online” (track which Given students you have added to the online course)</span></label>
     ${rule?`<p class="muted" style="margin-top:8px">Rule: paid ≥ ${fmtMoney(rule.min)}${rule.full?' and fully paid':''}${rule.verified?' and all payments verified ✓':''}${rule.auto?' · automatic':' · manual'} — <b>${qualify}</b> student(s) qualify${waiting?`, <b>${waiting}</b> not yet marked`:''}. ${waiting?`<button class="link-btn" onclick="applyBookRuleNow('${escAttr(book.id)}')">Mark them eligible now</button>`:''}</p>`:''}
   </div>`;
@@ -5748,8 +5836,9 @@ function renderBookDetail(){
   <div class="manual-row"><input class="manual-input mono" id="book-give-roll" placeholder="Roll number" onkeydown="if(event.key==='Enter')markBookGivenByRoll()" />
     <button class="btn btn-secondary" onclick="markBookGivenByRoll()">Mark Book Given</button></div></div>
   ${bookSelBarHTML(recipients)}
-  <div class="card no-pad">${recipients===null?'<p class="empty-hint">Loading…</p>':filtered.length?filtered.map(r=>`<div class="book-line">
+  <div class="card no-pad">${recipients===null?'<p class="empty-hint">Loading…</p>':filtered.length?filtered.map(r=>`<div class="book-line${bookPhotoOn(book.id)?' has-av':''}">
     ${(bookOnlineOn(book.id)&&r.given_at&&!(state.bookOnlineRows||{})[r.student_id])?`<input type="checkbox" class="book-sel" style="width:auto;margin-right:8px;" ${(state.bookSel||[]).includes(r.student_id)?'checked':''} onclick="event.stopPropagation()" onchange="toggleBookSel('${escAttr(r.student_id)}',this.checked)" />`:''}
+    ${bookPhotoOn(book.id)?bookAvHTML(r):''}
     <div class="book-person"><b>${esc(r.name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small>Room ${esc(r.room||'—')}${monthBadge(r.student_id)}${r.given_at?' · Given '+fmtTime(r.given_at):''}${r.given_by_name?' · By '+esc(r.given_by_name):''}</small></div>
     <div class="book-actions"><span class="book-status ${r.given_at?'given':'eligible'}">${r.given_at?'Book Given':'Eligible · Pending'}</span>${bookOnlineOn(book.id)&&r.given_at?((state.bookOnlineRows||{})[r.student_id]?`<span class="book-status given" title="${esc(fmtTime((state.bookOnlineRows[r.student_id]||{}).added_at)+' by '+((state.bookOnlineRows[r.student_id]||{}).added_by_name||''))}">🌐 Added online</span><button class="icon-btn icon-danger" title="Undo added online" onclick="unmarkBookOnline('${escAttr(r.student_id)}','${escAttr(r.name)}')">↩ Online</button>`:'<span class="book-status eligible">🌐 Not online yet</span>'):''}
     ${r.given_at?`<button class="icon-btn icon-danger" title="Marked by mistake? Undo" onclick="revokeBookGiven('${escAttr(r.student_id)}','${escAttr(r.name)}')" ${state.bookBusy?'disabled':''}>↩ Undo</button>`:`<button class="btn btn-primary btn-sm" onclick="markBookGiven('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>Mark Given</button><button class="icon-btn icon-danger" title="Remove eligibility" onclick="removeBookEligibility('${escAttr(r.student_id)}')" ${state.bookBusy?'disabled':''}>✕</button>`}</div>
@@ -5855,7 +5944,14 @@ function markBookGivenByRoll(){
   const r=(state.bookRecipients||[]).find(x=>String(x.roll_no||'').toLowerCase()===roll);
   if(!r){toast('Student is not on this book eligibility list.','error');return;}
   if(r.given_at){toast('Book already marked given.','error');return;}
+  if(bookPhotoOn(state.bookOpenId)){ state.modal={type:'bookFace',studentId:r.student_id,name:r.name,roll:r.roll_no,room:r.room}; update(); return; }
   void markBookGiven(r.student_id);
+}
+function bookFaceModalHTML(m){
+  return `<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal" style="text-align:center;">
+    <div class="bk-av" data-sid="${escAttr(m.studentId)}" style="width:min(280px,70vw);height:min(280px,70vw);margin:4px auto 10px;border-radius:18px;font-size:64px;cursor:default;background:${avatarColor(m.name||'')};">${esc(initials(m.name||''))}</div>
+    <h3 style="margin:0;">${esc(m.name)}</h3><p class="muted" style="margin:2px 0 10px;"><span class="mono">${esc(m.roll)}</span> · Room ${esc(m.room||'—')}<br>Does the face match the person in front of you?</p>
+    <div class="modal-actions" style="justify-content:center;"><button class="btn btn-ghost" onclick="closeModal()">Not the same</button><button class="btn btn-primary" onclick="closeModal();markBookGiven('${escAttr(m.studentId)}')">✓ Yes — give book</button></div></div></div>`;
 }
 function revokeBookGiven(studentId,name){
   if(!canManageBooks())return;
@@ -7524,6 +7620,7 @@ function renderModal(){
     case 'oldMark': return oldMarkModalHTML(state.modal);
     case 'subExempt': return subExemptModalHTML(state.modal);
     case 'subPkg': return subPkgModalHTML(state.modal);
+    case 'bookFace': return bookFaceModalHTML(state.modal);
     case 'eReceipt': return eReceiptModalHTML(state.modal);
     case 'newBook': return newBookModalHTML();
     case 'bookEligibility': return bookEligibilityModalHTML(state.modal);
