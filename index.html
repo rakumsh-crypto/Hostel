@@ -624,7 +624,6 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
-
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -5187,6 +5186,15 @@ function startBellPoll(){   // refreshes alert data every 3 min and only touches
     if(!state.user||state.view!=='app'||document.hidden) return;
     await Promise.allSettled([loadAlertResolutions(),loadGateAlerts()]); refreshBellBadge();
   },180000);
+  // price-change / extra-leave requests: check every minute so a staff member sees the admin's decision soon (badge only, no update())
+  setInterval(async()=>{
+    if(!state.user||state.view!=='app'||document.hidden||state.user.role==='gatekeeper'||state.user.role==='viewer') return;
+    await refreshRequestAlerts();
+  },60000);
+}
+async function refreshRequestAlerts(){
+  await Promise.allSettled([loadFeeRequests(),loadLeaveExtra()]); refreshBellBadge();
+  if(state.modal&&state.modal.type==='alerts'&&!state.alertResolving&&!document.activeElement?.matches?.('input,textarea')) update();
 }
 async function loadAlertResolutions(){
   try{ const rows=await sbRpc('list_alert_resolutions',{}); const m={}; (rows||[]).forEach(r=>m[r.alert_key]=r); state._resolved=m; state._resolveOn=true; }
@@ -5227,12 +5235,12 @@ function alertItemsRaw(){
     (state.feeReqs||[]).forEach(r=>{
       if(state.user.role==='admin'&&r.status==='pending') items.push({key:'feereq:'+r.id,sev:3,icon:'💬',feereq:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks to change ${r.student_name}'s price ${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}`,sub:`${r.roll_no} · for ${r.to_admin===me?'you':(r.to_admin_name||'admin')} · “${r.remark}”`});
       else if(state.user.role!=='admin'&&r.status==='pending') items.push({key:'feereqp:'+r.id,info:true,sev:1,icon:'⏳',roll:r.roll_no,title:`${r.student_name}: price change waiting for ${r.to_admin_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)} · stays here until the admin decides`});
-      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&!isSeen('feereqd:'+r.id)) items.push({key:'feereqd:'+r.id,seen:true,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?' · '+r.decision_note:''}`});
+      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&!isSeen('feereqd:'+r.id)) items.push({key:'feereqd:'+r.id,seen:true,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?' · '+r.decision_note:''}`});
     }); }
   if(state._leaveQuotaOn){ leaveExtraRows().forEach(r=>{
       if(state.user.role==='admin'&&r.status==='pending') items.push({key:'leavex:'+r.id,sev:3,icon:'🛂',leavex:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks for an extra leave for ${r.student_name}`,sub:`${r.roll_no} · “${r.reason}”`});
       else if(state.user.role!=='admin'&&r.status==='pending') items.push({key:'leavexp:'+r.id,info:true,sev:1,icon:'⏳',roll:r.roll_no,title:`${r.student_name}: extra leave waiting for the admin`,sub:`“${r.reason}” · stays here until the admin decides`});
-      else if(state.user.role!=='admin'&&(r.status==='approved'||r.status==='rejected')&&!isSeen('leavexd:'+r.id+r.status)) items.push({key:'leavexd:'+r.id+r.status,seen:true,sev:r.status==='approved'?2:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: extra leave ${r.status==='approved'?'approved — you can grant the pass':'rejected'} by ${r.decided_by_name||'admin'}`,sub:r.reason});
+      else if(state.user.role!=='admin'&&(r.status==='approved'||r.status==='rejected')&&!isSeen('leavexd:'+r.id+r.status)) items.push({key:'leavexd:'+r.id+r.status,seen:true,sev:r.status==='approved'?2:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: extra leave ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}${r.status==='approved'?' — you can grant the pass now':''}`,sub:r.reason});
     }); }
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
     items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:vgMsg('overdue',f,{name:nm,roll:rl})});});
@@ -5261,7 +5269,7 @@ function refreshBellBadge(){   // direct DOM write: never calls update() (safe w
 }
 async function openAlerts(){
   state.modal={type:'alerts'};state.alertResolving=null;state.alertShowResolved=false;update();
-  await Promise.allSettled([loadAlertResolutions(),loadGateAlerts()]);
+  await Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(state.user.role==='gatekeeper'||state.user.role==='viewer')?Promise.resolve():loadFeeRequests(),(state.user.role==='gatekeeper'||state.user.role==='viewer')?Promise.resolve():loadLeaveExtra()]);
   if(state.modal&&state.modal.type==='alerts'&&!state.alertResolving) update();
   refreshBellBadge();
 }
