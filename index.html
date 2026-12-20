@@ -624,6 +624,7 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
+
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -878,7 +879,7 @@ function toTitleCase(str){
   return str.trim().replace(/\s+/g,' ').toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m,sep,ch)=> sep+ch.toUpperCase());
 }
 // An accountant who has ONLY the "Take attendance" permission gets a stripped-down attendance screen.
-const ATT_OTHER_PERMS=['add_student','edit_student','record_payment','grant_leave','view_all_transactions','view_recycle_bin','manage_books','view_dues','view_aadhaar'];
+const ATT_OTHER_PERMS=['add_student','edit_student','record_payment','grant_leave','emergency_leave','view_all_transactions','view_recycle_bin','manage_books','view_dues','view_aadhaar'];
 function isAttendanceOnly(){
   return !!(state.user && state.user.role==='accountant' && hasPerm('take_attendance') && !ATT_OTHER_PERMS.some(k=>hasPerm(k)));
 }
@@ -1699,7 +1700,7 @@ async function leaveQuotaCheck(){
   if(q.pending){ box.innerHTML=`<div class="card" style="background:#fffbeb;border-color:#fde68a;margin:0;">⏳ Already ${n} of ${lim} this month. <b>Waiting for the admin</b> to approve the extra leave.</div>`; return; }
   box.innerHTML=`<div class="card" style="background:#fef2f2;border-color:#fecaca;margin:0;"><b>⛔ Already ${n} of ${lim} leaves this month.</b><div class="muted" style="font-size:12.5px;margin:2px 0 6px;">A further leave needs the admin's approval. Send a request — you can grant the pass once it is approved.</div>
     <input id="leave-extra-reason" class="search-input" style="width:100%" maxlength="200" placeholder="Why does this student need an extra leave?" />
-    <button class="btn btn-primary btn-sm" style="margin-top:6px;" onclick="leaveAskAdmin()">Ask admin for extra leave</button></div>`;
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"><button class="btn btn-primary btn-sm" onclick="leaveAskAdmin()">Ask admin for extra leave</button>${canDo('emergency_leave')?`<button class="btn btn-danger btn-sm" onclick="leaveEmergency()">🚨 Emergency — grant now</button>`:''}</div></div>`;
 }
 async function leaveAskAdmin(){
   const lq=state._lq; if(!lq) return; const reason=(document.getElementById('leave-extra-reason')?.value||'').trim();
@@ -1707,12 +1708,35 @@ async function leaveAskAdmin(){
   try{ await sbRpc('leave_extra_request',{p_student_id:lq.id,p_reason:reason}); await loadLeaveExtra(); toast('Request sent to the admin.','success'); leaveQuotaCheck(); }
   catch(e){ toast(e.message,'error'); }
 }
+async function leaveEmergency(){
+  const lq=state._lq; if(!lq) return; const reason=(document.getElementById('leave-extra-reason')?.value||'').trim();
+  if(reason.length<5){ toast('Write the emergency reason (at least 5 letters).','error'); return; }
+  confirmAction('Emergency leave: this is recorded with your name and the admin is informed. Continue?',async()=>{
+    try{ await sbRpc('leave_emergency_grant',{p_student_id:lq.id,p_reason:reason}); await loadLeaveExtra(); toast('Emergency leave approved — now grant the pass.','success'); leaveQuotaCheck(); }
+    catch(e){ toast(e.message+(/function|schema cache/i.test(e.message)?' (run migration-v47.sql)':''),'error'); }
+  });
+}
 function decideLeaveExtra(id,ok){
   const r=leaveExtraRows().find(x=>x.id===id); if(!r) return;
+  if(!ok){ state.modal={type:'rejectNote',kind:'leave',id,title:`Reject extra leave for ${r.student_name}`}; update(); return; }
   confirmAction(`${ok?'Approve':'Reject'} ONE extra leave for ${r.student_name} (${r.roll_no})?\nReason: ${r.reason}`,async()=>{
-    try{ await sbRpc('leave_extra_decide',{p_id:id,p_approve:!!ok,p_note:ok?'':'Rejected'}); await Promise.allSettled([loadLeaveExtra(),loadActivity()]); refreshBellBadge(); update(); toast(ok?'Approved — staff can now grant the pass.':'Rejected.','success'); }
+    try{ await sbRpc('leave_extra_decide',{p_id:id,p_approve:!!ok,p_note:''}); await Promise.allSettled([loadLeaveExtra(),loadActivity()]); refreshBellBadge(); update(); toast(ok?'Approved — staff can now grant the pass.':'Rejected.','success'); }
     catch(e){ toast(e.message,'error'); }
   });
+}
+function rejectNoteModalHTML(m){
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>${esc(m.title)}</h3>
+    <label>Remark for the staff <span class="muted">(optional — they will see it in their notification)</span><textarea id="rej-note" rows="3" maxlength="300" placeholder="e.g. Fee already discounted once this term"></textarea></label>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-danger" id="rej-btn" onclick="submitReject()">Reject</button></div></div></div>`;
+}
+async function submitReject(){
+  const m=state.modal, note=(document.getElementById('rej-note')?.value||'').trim(), btn=document.getElementById('rej-btn'); if(btn){ btn.disabled=true; btn.textContent='Rejecting…'; }
+  try{
+    if(m.kind==='fee'){ await sbRpc('fee_change_decide',{p_id:m.id,p_approve:false,p_note:note}); await Promise.allSettled([loadFeeRequests(),loadActivity()]); }
+    else { await sbRpc('leave_extra_decide',{p_id:m.id,p_approve:false,p_note:note}); await Promise.allSettled([loadLeaveExtra(),loadActivity()]); }
+    closeModal(); refreshBellBadge(); toast('Rejected.','success');
+  }catch(e){ toast(e.message,'error'); if(btn){ btn.disabled=false; btn.textContent='Reject'; } }
+  update();
 }
 function cancelLeaveExtra(id){ confirmAction('Cancel this extra-leave request?',async()=>{ try{ await sbRpc('leave_extra_cancel',{p_id:id}); await loadLeaveExtra(); refreshBellBadge(); update(); toast('Cancelled.','success'); }catch(e){ toast(e.message,'error'); } }); }
 function leaveExtraCardHTML(){
@@ -1721,8 +1745,8 @@ function leaveExtraCardHTML(){
   const limitBox=isAdmin?`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:${rows.length?10:4}px;"><span class="muted">Monthly limit per student:</span><input id="leave-limit-in" type="number" min="0" max="99" value="${state.leaveLimit??2}" style="width:72px;" /><button class="btn btn-secondary btn-sm" onclick="saveLeaveLimit()">Save</button><span class="muted" style="font-size:12px;">(0 = no limit · permanent exit is never limited)</span></div>`:'';
   if(!rows.length&&!isAdmin) return '';
   const row=r=>{ const pend=r.status==='pending';
-    const tag=pend?'<span class="badge" style="background:#fffbeb;color:#b45309;">⏳ Waiting for admin</span>':r.status==='approved'?'<span class="badge" style="background:#ecfdf5;color:#047857;">✓ Approved — pass not granted yet</span>':r.status==='used'?`<span class="badge" style="background:#eef2ff;color:#4338ca;">Used${r.used_token?' · token '+esc(r.used_token):''}</span>`:'<span class="badge" style="background:var(--red-soft);color:var(--red);">✗ Rejected</span>';
-    return `<div class="dues-row" style="flex-wrap:wrap;"><div class="dues-main" onclick="openStudentProfile('${escAttr(r.roll_no)}')"><b>${esc(r.student_name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small class="muted">${esc(r.requested_by_name||'staff')}: “${esc(r.reason)}”${r.decided_by_name?' · '+esc(r.decided_by_name):''}</small></div>
+    const tag=pend?'<span class="badge" style="background:#fffbeb;color:#b45309;">⏳ Waiting for admin</span>':(r.status==='approved'&&r.emergency)?'<span class="badge" style="background:#fef2f2;color:#b91c1c;">🚨 Emergency — pass not granted yet</span>':r.status==='approved'?'<span class="badge" style="background:#ecfdf5;color:#047857;">✓ Approved — pass not granted yet</span>':r.status==='used'?`<span class="badge" style="background:#eef2ff;color:#4338ca;">Used${r.used_token?' · token '+esc(r.used_token):''}</span>`:'<span class="badge" style="background:var(--red-soft);color:var(--red);">✗ Rejected</span>';
+    return `<div class="dues-row" style="flex-wrap:wrap;"><div class="dues-main" onclick="openStudentProfile('${escAttr(r.roll_no)}')"><b>${esc(r.student_name)} <span class="mono muted">${esc(r.roll_no)}</span></b><small class="muted">${esc(r.requested_by_name||'staff')}: “${esc(r.reason)}”${r.decided_by_name?' · '+esc(r.decided_by_name):''}${r.decision_note?` · Admin's remark: ${esc(r.decision_note)}`:''}</small></div>
       <div class="dues-actions">${tag}${pend&&isAdmin?`<button class="dues-btn" style="background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;" onclick="decideLeaveExtra('${escAttr(r.id)}',true)">✓ Approve</button><button class="dues-btn" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;" onclick="decideLeaveExtra('${escAttr(r.id)}',false)">Reject</button>`:''}${(pend||r.status==='approved')&&!isAdmin?`<button class="icon-btn" onclick="cancelLeaveExtra('${escAttr(r.id)}')">Cancel</button>`:''}</div></div>`; };
   return `<div class="card" style="margin-bottom:14px;"><h3 style="margin:0 0 4px;">🛂 Extra-leave approvals${rows.filter(r=>r.status==='pending').length?` (${rows.filter(r=>r.status==='pending').length} waiting)`:''}</h3>
     <div class="muted" style="font-size:12.5px;margin-bottom:6px;">Each student can have ${state.leaveLimit??2} leaves a month. A further leave needs ONE approval from an admin; then staff can grant the pass.</div>
@@ -1730,7 +1754,7 @@ function leaveExtraCardHTML(){
 }
 function leaveApprovalCell(l){
   if(!state._leaveQuotaOn) return '—'; const r=leaveExtraRows().find(x=>x.used_leave_id===l.id);
-  return r?`<span class="badge" style="background:#eef2ff;color:#4338ca;">Extra leave ✓</span><br><small class="muted">${esc(r.decided_by_name||'admin')}</small>`:'<span class="muted">—</span>';
+  return r?`<span class="badge" style="background:${r.emergency?'#fef2f2':'#eef2ff'};color:${r.emergency?'#b91c1c':'#4338ca'};">${r.emergency?'🚨 Emergency':'Extra leave ✓'}</span><br><small class="muted">${esc(r.decided_by_name||'admin')}</small>`:'<span class="muted">—</span>';
 }
 /* ---------- Price-change requests (staff → admin approval) ---------- */
 async function loadFeeRequests(){
@@ -1784,13 +1808,14 @@ function feeReqCardHTML(s){
     if(r.status==='cancelled') return '';
     const ok=r.status==='approved';
     return `<div class="card" style="margin:10px 0;border-color:${ok?'#a7f3d0':'#fecaca'};background:${ok?'#ecfdf5':'#fef2f2'};"><b>${ok?'✓ Price change approved':'✗ Price change rejected'}</b> <span class="muted">by ${esc(r.decided_by_name||'admin')}</span>
-      <div style="font-size:13px;margin-top:3px;">${arrow}${r.decision_note?`<br><span class="muted">${esc(r.decision_note)}</span>`:''}</div></div>`;
+      <div style="font-size:13px;margin-top:3px;">${arrow}${r.decision_note?`<br><span class="muted">Admin's remark: ${esc(r.decision_note)}</span>`:''}</div></div>`;
   }).join('');
 }
 function decideFeeReq(id,ok){
   const r=(state.feeReqs||[]).find(x=>x.id===id); if(!r) return;
+  if(!ok){ state.modal={type:'rejectNote',kind:'fee',id,title:`Reject price change for ${r.student_name}`}; update(); return; }
   confirmAction(`${ok?'Approve':'Reject'} the price change for ${r.student_name}: ${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}?\nRemark: ${r.remark}`,async()=>{
-    try{ await sbRpc('fee_change_decide',{p_id:id,p_approve:!!ok,p_note:ok?'':'Rejected'}); await Promise.allSettled([loadFeeRequests(),loadStudents(),loadActivity()]); refreshBellBadge(); update(); toast(ok?'Approved — the price is changed.':'Rejected.','success'); }
+    try{ await sbRpc('fee_change_decide',{p_id:id,p_approve:!!ok,p_note:''}); await Promise.allSettled([loadFeeRequests(),loadStudents(),loadActivity()]); refreshBellBadge(); update(); toast(ok?'Approved — the price is changed.':'Rejected.','success'); }
     catch(e){ toast(e.message,'error'); }
   });
 }
@@ -5235,12 +5260,13 @@ function alertItemsRaw(){
     (state.feeReqs||[]).forEach(r=>{
       if(state.user.role==='admin'&&r.status==='pending') items.push({key:'feereq:'+r.id,sev:3,icon:'💬',feereq:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks to change ${r.student_name}'s price ${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}`,sub:`${r.roll_no} · for ${r.to_admin===me?'you':(r.to_admin_name||'admin')} · “${r.remark}”`});
       else if(state.user.role!=='admin'&&r.status==='pending') items.push({key:'feereqp:'+r.id,info:true,sev:1,icon:'⏳',roll:r.roll_no,title:`${r.student_name}: price change waiting for ${r.to_admin_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)} · stays here until the admin decides`});
-      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&!isSeen('feereqd:'+r.id)) items.push({key:'feereqd:'+r.id,seen:true,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?' · '+r.decision_note:''}`});
+      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&!isSeen('feereqd:'+r.id)) items.push({key:'feereqd:'+r.id,seen:true,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?" · Admin's remark: "+r.decision_note:''}`});
     }); }
   if(state._leaveQuotaOn){ leaveExtraRows().forEach(r=>{
       if(state.user.role==='admin'&&r.status==='pending') items.push({key:'leavex:'+r.id,sev:3,icon:'🛂',leavex:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks for an extra leave for ${r.student_name}`,sub:`${r.roll_no} · “${r.reason}”`});
       else if(state.user.role!=='admin'&&r.status==='pending') items.push({key:'leavexp:'+r.id,info:true,sev:1,icon:'⏳',roll:r.roll_no,title:`${r.student_name}: extra leave waiting for the admin`,sub:`“${r.reason}” · stays here until the admin decides`});
-      else if(state.user.role!=='admin'&&(r.status==='approved'||r.status==='rejected')&&!isSeen('leavexd:'+r.id+r.status)) items.push({key:'leavexd:'+r.id+r.status,seen:true,sev:r.status==='approved'?2:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: extra leave ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}${r.status==='approved'?' — you can grant the pass now':''}`,sub:r.reason});
+      else if(state.user.role!=='admin'&&(r.status==='approved'||r.status==='rejected')&&!isSeen('leavexd:'+r.id+r.status)) items.push({key:'leavexd:'+r.id+r.status,seen:true,sev:r.status==='approved'?2:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: extra leave ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}${r.status==='approved'?' — you can grant the pass now':''}`,sub:r.status==='rejected'&&r.decision_note?`Admin's remark: ${r.decision_note}`:r.reason});
+      if(state.user.role==='admin'&&r.emergency&&r.decided_at&&Date.now()-new Date(r.decided_at).getTime()<7*86400000&&!isSeen('leavee:'+r.id)) items.push({key:'leavee:'+r.id,seen:true,sev:2,icon:'🚨',roll:r.roll_no,title:`Emergency leave for ${r.student_name} by ${r.requested_by_name||'staff'}`,sub:`“${r.reason}”`});
     }); }
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
     items.push({key:'overdue:'+l.id,sev:3,icon:'⏰',title:`${nm} is ${lateText(overdueMins(l))} late`,sub:`${rl} · allowed ${allowedText(l)}`,roll:rl,stu:f,msg:vgMsg('overdue',f,{name:nm,roll:rl})});});
@@ -7118,6 +7144,7 @@ function renderAccountRow(a){
     <td data-label="Permissions">${a.role==='accountant'? `<div class="perm-checks">
       <label><input type="checkbox" ${perms.add_student?'checked':''} onchange="updatePermission('${escAttr(a.id)}','add_student',this.checked)" /> Add student</label>
       <label><input type="checkbox" ${perms.grant_leave?'checked':''} onchange="updatePermission('${escAttr(a.id)}','grant_leave',this.checked)" /> Grant leave</label>
+      <label><input type="checkbox" ${perms.emergency_leave?'checked':''} onchange="updatePermission('${escAttr(a.id)}','emergency_leave',this.checked)" /> Emergency leave (beyond the monthly limit, no approval)</label>
       <label><input type="checkbox" ${perms.record_payment?'checked':''} onchange="updatePermission('${escAttr(a.id)}','record_payment',this.checked)" /> Record payment</label>
       <label><input type="checkbox" ${perms.take_attendance?'checked':''} onchange="updatePermission('${escAttr(a.id)}','take_attendance',this.checked)" /> Take attendance</label>
       <label><input type="checkbox" ${perms.view_all_transactions?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_all_transactions',this.checked)" /> View all of a student's transactions</label>
@@ -7822,6 +7849,7 @@ function renderModal(){
     case 'subExempt': return subExemptModalHTML(state.modal);
     case 'subPkg': return subPkgModalHTML(state.modal);
     case 'complaintForm': return complaintModalHTML(state.modal);
+    case 'rejectNote': return rejectNoteModalHTML(state.modal);
     case 'bookFace': return bookFaceModalHTML(state.modal);
     case 'eReceipt': return eReceiptModalHTML(state.modal);
     case 'newBook': return newBookModalHTML();
