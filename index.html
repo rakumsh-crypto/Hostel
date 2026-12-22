@@ -1085,6 +1085,7 @@ function activityLabel(t){
     student_archive:'Moved to recycle bin', student_restore:'Restored', student_purge:'Permanently deleted',
     leave_granted:'Leave granted', batch_archive:'Batch archived',batch_restore:'Batch restored',leave_out:'Marked out', leave_in:'Marked in', leave_revoked:'Leave revoked',
     role_change:'Role changed', permission_change:'Permission changed', account_status_change:'Account status changed',
+    alert_resolved:'Notification resolved', complaint:'Complaint', leave_extra_request:'Extra leave requested', leave_extra_decision:'Extra leave decision',
     payment_backfill:'Historical payment logged', attendance:'Attendance marked',
     assignment_created:'Assignment created', assignment_recorded:'Assignment recorded', device_revoked:'Device revoked',backup_export:'Backup export',backup_recovery:'Backup recovery' };
   return map[t]||t;
@@ -1964,6 +1965,13 @@ function removeStudentFromState(rollNo){
   const idx = state.students.findIndex(s=>s.roll_no.toLowerCase()===String(rollNo).toLowerCase());
   if (idx!==-1) state.students.splice(idx,1);
 }
+async function loadMyActivity(){
+  const u=state.user; if(!u) return; const nm=String(u.name||'').replace(/["\\]/g,'');
+  const base='?select=*&order=created_at.desc&limit=500';
+  try{ state._myAct=await sbSelect('activity_log',`${base}&or=(by_name.eq."${encodeURIComponent(nm)}",details.ilike."*asked by ${encodeURIComponent(nm)}*")`); }
+  catch(e){ try{ state._myAct=await sbSelect('activity_log',`${base}&by_name=eq.${encodeURIComponent(u.name||'')}`); }catch(e2){ state._myAct=null; } }
+}
+function myActivityRows(){ return state._myAct||filteredVisibleActivity().filter(a=>a.by_name===state.user.name); }
 async function loadActivity(){ try{ state.activity = await sbSelect('activity_log','?select=*&order=created_at.desc&limit=400'); }catch(e){ state.activity=[]; } }
 async function loadPaymentsFor(studentId){
   if(!state.user)return [];
@@ -5304,7 +5312,9 @@ function cancelResolve(){ state.alertResolving=null; update(); }
 function pickResolveNote(t){ const i=document.getElementById('alert-note'); if(i){ i.value=t; i.focus(); } }
 async function saveResolve(key){
   const note=(document.getElementById('alert-note')?.value||'').trim();
-  try{ await sbRpc('resolve_alert',{p_key:key,p_note:note}); state._resolved=state._resolved||{}; state._resolved[key]={alert_key:key,resolved_at:new Date().toISOString(),resolved_by_name:state.user.name,note}; state.alertResolving=null; toast('Resolved.','success'); update(); }
+  const it=(()=>{ try{ return alertItems().find(a=>a.key===key); }catch(e){ return null; } })(); const label=it?(it.title+(it.sub?' · '+it.sub:'')).slice(0,190):'';
+  try{ try{ await sbRpc('resolve_alert',{p_key:key,p_note:note,p_label:label}); }catch(e1){ if(/function|schema cache|could not find/i.test(e1.message)) await sbRpc('resolve_alert',{p_key:key,p_note:note}); else throw e1; }
+    state._resolved=state._resolved||{}; state._resolved[key]={alert_key:key,resolved_at:new Date().toISOString(),resolved_by_name:state.user.name,note}; state.alertResolving=null; toast('Resolved.','success'); update(); }
   catch(e){ toast(e.message+' (run migration-v40.sql if you have not yet)','error'); }
 }
 async function reopenAlertKey(key){
@@ -7344,7 +7354,7 @@ function setAccTab(tab){
   if (tab==='complaints') loadComplaints().then(update);
   if (tab==='rooms') loadRoomCaps().then(update);
   if (tab==='attendance'){ if (!state.attDate) state.attDate = localDateStr(); loadAttendanceForDate(state.attDate).then(list=>{ state._attendanceList=list; update(); }); }
-  if (tab==='myactivity') state._myPayments=null;
+  if (tab==='myactivity'){ state._myPayments=null; loadMyActivity().then(update); }
 }
 function renderManualEntry(){
   return `<div class="manual-entry"><p class="muted">Manual roll number</p>
@@ -7541,7 +7551,7 @@ async function scanLookup(code){
 }
 function renderMyActivityTab(){
   if (state.user.role==='gatekeeper'){
-    const mineActivity = filterByDate(filteredVisibleActivity().filter(a=>a.by_name===state.user.name), state.myTxnDateFrom, state.myTxnDateTo, 'created_at').slice(0,80);
+    const mineActivity = filterByDate(myActivityRows(), state.myTxnDateFrom, state.myTxnDateTo, 'created_at').slice(0,200);
     return `<div class="toolbar"><div class="manual-row">
       <input type="date" class="date-input" id="myt-from" value="${state.myTxnDateFrom||''}" onchange="setMyTxnDateFilter(this.value, document.getElementById('myt-to').value)" />
       <input type="date" class="date-input" id="myt-to" value="${state.myTxnDateTo||''}" onchange="setMyTxnDateFilter(document.getElementById('myt-from').value, this.value)" />
@@ -7555,7 +7565,7 @@ function renderMyActivityTab(){
   const filtered = filterByDate(state._myPayments.filter(p=>rolls.has(String((p.students||{}).roll_no||'').toLowerCase())), state.myTxnDateFrom, state.myTxnDateTo, 'created_at')
     .filter(p=>!q||[p.txn_ref,p.transaction_uid,p.bank_name,p.note,p.amount,p.students?.name,p.students?.roll_no].some(v=>String(v??'').toLowerCase().includes(q)));
   const total = filtered.reduce((s,p)=>s+(p.amount||0),0);
-  const mineActivity = filterByDate(filteredVisibleActivity().filter(a=>a.by_name===state.user.name), state.myTxnDateFrom, state.myTxnDateTo, 'created_at').slice(0,50);
+  const mineActivity = filterByDate(myActivityRows(), state.myTxnDateFrom, state.myTxnDateTo, 'created_at').slice(0,200);
   const cappedWarning = state._myPayments.length>=1000 ? `<p class="muted" style="color:var(--amber);">⚠ Showing your most recent 1000 matching payments — narrow the date range above to see everything in a busy period.</p>` : '';
   return `${cappedWarning}<div class="toolbar">
     <input id="my-txn-search" type="search" class="search-input" aria-label="Search payment records" placeholder="Search roll, student, receipt or UTR" value="${esc(state.myTxnSearch||'')}" oninput="state.myTxnSearch=this.value;update()" />
@@ -7669,7 +7679,7 @@ function renderGateShell(){
     }</main>
   </div>${renderModal()}${renderToast()}${renderLightbox()}`;
 }
-function setGateTab(tab){ if (state.gateTab==='gate' && state.scanning) stopCamera(); state.gateTab=tab; state.scanning=false; state.gateResult=null; update(); }
+function setGateTab(tab){ if (state.gateTab==='gate' && state.scanning) stopCamera(); state.gateTab=tab; state.scanning=false; state.gateResult=null; update(); if(tab==='myactivity') loadMyActivity().then(update); }
 function gateChoicesHTML(g){
   return `<div class="card"><h3 style="margin-bottom:4px;">${g.choices.length} students match "${esc(g.code)}"</h3><p class="muted" style="margin:0 0 10px;font-size:13px;">Tap the right one.</p>
     <div class="dues-list">${g.choices.map(c=>`<div class="dues-row" style="cursor:pointer;grid-template-columns:44px 1fr auto;align-items:center;" onclick="gateLookup('${escAttr(c.roll_no)}')">
