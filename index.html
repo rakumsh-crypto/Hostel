@@ -6060,7 +6060,8 @@ function renderBookDetail(){
   <div class="toolbar"><button class="btn btn-primary" onclick="openBookEligibilityModal('${escAttr(book.id)}')">+ Select Eligible Students</button>
     <div class="toolbar-actions"><button class="btn btn-secondary" onclick="exportBookList()" ${eligible?'':'disabled'}>⬇ Download list</button>
     <button class="btn btn-secondary" onclick="exportBookList('pending')" ${eligible-given>0?'':'disabled'}>⬇ Pending only</button>
-    <button class="btn btn-secondary" onclick="copyBookNumbers()" ${eligible-given>0?'':'disabled'}>📋 Copy pending numbers</button>
+    <button class="btn btn-secondary" onclick="copyBookNumbers()" ${eligible-given>0?'':'disabled'}>📋 Copy roll + number</button>
+    <button class="btn btn-ghost" onclick="copyBookNumbers('only')" ${eligible-given>0?'':'disabled'}>Numbers only</button>
     <button class="btn btn-primary" onclick="markShownPendingGiven()" ${eligible-given>0?'':'disabled'}>✓ Mark shown as done</button>
     <button class="btn btn-danger" onclick="revokeAllPending()" ${eligible-given>0?'':'disabled'}>Revoke all pending (${eligible-given})</button></div></div>
   <div class="card" style="margin-bottom:14px"><div class="book-filters">
@@ -6216,10 +6217,16 @@ function studentMobileOf(studentId){
   const st=state.students.find(x=>x.id===studentId)||{}; const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone));
   const c=cs.find(x=>/student|self/i.test(x.label||''))||cs[0]; return c?String(c.phone).replace(/\D/g,'').slice(-10):'';
 }
-async function copyBookNumbers(){
-  const nums=(state.bookRecipients||[]).filter(r=>!r.given_at).map(r=>studentMobileOf(r.student_id)).filter(Boolean);
-  if(!nums.length){toast('No pending students with a mobile number.','error');return;}
-  try{ await navigator.clipboard.writeText(nums.join('\n')); toast(`${nums.length} mobile number(s) copied — paste them where you add students.`,'success'); }
+/* Copy as two columns: Roll <tab> Number (students without a number say NO NUMBER). mode 'only' = numbers only. */
+function numberLines(rows,only){
+  const all=rows.map(r=>({roll:r.roll_no,num:studentMobileOf(r.student_id)}));
+  const have=all.filter(x=>x.num), miss=all.length-have.length;
+  return {text:only?have.map(x=>x.num).join('\n'):all.map(x=>x.roll+'\t'+(x.num||'NO NUMBER')).join('\n'),have:have.length,miss,total:all.length};
+}
+async function copyBookNumbers(mode){
+  const r=numberLines((state.bookRecipients||[]).filter(r=>!r.given_at),mode==='only');
+  if(!r.total){toast('No pending students.','error');return;} if(!r.have&&mode==='only'){toast('No pending students with a mobile number.','error');return;}
+  try{ await navigator.clipboard.writeText(r.text); toast(mode==='only'?`${r.have} number(s) copied.`:`${r.total} copied as Roll + Number${r.miss?` — ${r.miss} marked NO NUMBER`:''}. Paste into Excel / Sheets.`,'success'); }
   catch(e){ toast('Could not copy on this device. Use Download pending.','error'); }
 }
 /* ---- Special books: step 2 "Added online" — only for students already marked Given ---- */
@@ -6248,7 +6255,8 @@ function bookSelBarHTML(recipients){
     </div>
     <div class="book-filters" style="margin-top:10px;align-items:center;">
       <b id="book-sel-count">${n} selected</b>
-      <button class="btn btn-secondary btn-sm" onclick="copySelectedNumbers()" ${n?'':'disabled'} id="book-sel-copy">📋 Copy numbers</button>
+      <button class="btn btn-secondary btn-sm" onclick="copySelectedNumbers()" ${n?'':'disabled'} id="book-sel-copy">📋 Copy roll + number</button>
+      <button class="btn btn-ghost btn-sm" onclick="copySelectedNumbers('only')" ${n?'':'disabled'} id="book-sel-copy2">Numbers only</button>
       <button class="btn btn-secondary btn-sm" onclick="exportSelectedBook()" ${n?'':'disabled'} id="book-sel-dl">⬇ Download</button>
       <button class="btn btn-primary btn-sm" onclick="markSelectedGiven()" ${n?'':'disabled'} id="book-sel-mark">✓ Mark ${n} as added online</button>
     </div>`:'<p class="muted">Nobody is waiting — mark students as Given first.</p>'}</div>`;
@@ -6257,7 +6265,7 @@ function bookSelRefreshBar(){
   const n=bookSelPending().length;
   const set=(id,fn)=>{const e=document.getElementById(id);if(e)fn(e);};
   set('book-sel-count',e=>e.textContent=n+' selected');
-  ['book-sel-copy','book-sel-dl','book-sel-mark'].forEach(i=>set(i,e=>e.disabled=!n));
+  ['book-sel-copy','book-sel-copy2','book-sel-dl','book-sel-mark'].forEach(i=>set(i,e=>e.disabled=!n));
   set('book-sel-mark',e=>e.textContent=`✓ Mark ${n} as added online`);
 }
 function toggleBookSel(id,on){ const a=new Set(state.bookSel||[]); on?a.add(id):a.delete(id); state.bookSel=[...a]; bookSelRefreshBar(); }
@@ -6271,10 +6279,10 @@ function bookSelectFirstN(){
   update();
 }
 function bookSelectShown(on){ state.bookSel=on?bookShownPending().map(r=>r.student_id):[]; update(); }
-async function copySelectedNumbers(){
-  const rows=bookSelPending(); const nums=rows.map(r=>studentMobileOf(r.student_id)).filter(Boolean);
-  if(!nums.length){toast('None of the selected students has a mobile number.','error');return;}
-  try{ await navigator.clipboard.writeText(nums.join('\n')); toast(`${nums.length} number(s) copied${nums.length<rows.length?` (${rows.length-nums.length} have no number)`:''}.`,'success'); }
+async function copySelectedNumbers(mode){
+  const r=numberLines(bookSelPending(),mode==='only');
+  if(!r.total){toast('Select students first.','error');return;} if(!r.have&&mode==='only'){toast('None of the selected students has a mobile number.','error');return;}
+  try{ await navigator.clipboard.writeText(r.text); toast(mode==='only'?`${r.have} number(s) copied${r.miss?` (${r.miss} have no number)`:''}.`:`${r.total} copied as Roll + Number${r.miss?` — ${r.miss} marked NO NUMBER`:''}. Paste into Excel / Sheets.`,'success'); }
   catch(e){ toast('Could not copy on this device. Use Download.','error'); }
 }
 function exportSelectedBook(){
