@@ -883,7 +883,7 @@ function toTitleCase(str){
   return str.trim().replace(/\s+/g,' ').toLowerCase().replace(/(^|[\s\-'.])([a-z])/g, (m,sep,ch)=> sep+ch.toUpperCase());
 }
 // An accountant who has ONLY the "Take attendance" permission gets a stripped-down attendance screen.
-const ATT_OTHER_PERMS=['add_student','edit_student','record_payment','grant_leave','emergency_leave','view_all_transactions','view_recycle_bin','manage_books','view_dues','view_aadhaar'];
+const ATT_OTHER_PERMS=['add_student','edit_student','record_payment','grant_leave','emergency_leave','send_messages','view_all_transactions','view_recycle_bin','manage_books','view_dues','view_aadhaar'];
 function isAttendanceOnly(){
   return !!(state.user && state.user.role==='accountant' && hasPerm('take_attendance') && !ATT_OTHER_PERMS.some(k=>hasPerm(k)));
 }
@@ -1089,7 +1089,7 @@ function activityLabel(t){
     student_archive:'Moved to recycle bin', student_restore:'Restored', student_purge:'Permanently deleted',
     leave_granted:'Leave granted', batch_archive:'Batch archived',batch_restore:'Batch restored',leave_out:'Marked out', leave_in:'Marked in', leave_revoked:'Leave revoked',
     role_change:'Role changed', permission_change:'Permission changed', account_status_change:'Account status changed',
-    alert_resolved:'Notification resolved', complaint:'Complaint', leave_extra_request:'Extra leave requested', leave_extra_decision:'Extra leave decision',
+    alert_resolved:'Notification resolved', complaint:'Complaint', late_msg:'Late message sent', leave_extra_request:'Extra leave requested', leave_extra_decision:'Extra leave decision',
     payment_backfill:'Historical payment logged', attendance:'Attendance marked',
     assignment_created:'Assignment created', assignment_recorded:'Assignment recorded', device_revoked:'Device revoked',backup_export:'Backup export',backup_recovery:'Backup recovery' };
   return map[t]||t;
@@ -2121,6 +2121,7 @@ async function loadLeaves(){
     ]);
     const map=new Map();[...(recent||[]),...(out||[])].forEach(l=>map.set(l.id,l));
     state.leaves=[...map.values()].sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    if(canDo('send_messages')) await loadLateMsgs();
   }catch(e){state.leaves=[];toast('Could not load leave records: '+e.message,'error');}
 }
 async function loadLeavesFor(studentId){ try{ return await sbSelect('leaves', `?student_id=eq.${studentId}&select=*&order=created_at.desc&limit=30`); }catch(e){ return []; } }
@@ -5233,6 +5234,89 @@ function leaveMatchesSearch(l,q){
   if(!q) return true; const st=l.students||{};
   return [st.name,st.roll_no,st.room,l.token,l.reason,l.granted_by_name].some(v=>String(v||'').toLowerCase().includes(q));
 }
+
+/* ===== Late-student messages: staff taps Send, the phone's own Messages app opens (staff SIM); sent rows move to "Sent" ===== */
+const LATEMSG_LS='hostel_latemsg';
+async function loadLateMsgs(){
+  const m={};
+  try{
+    const rows=await sbSelect('late_msgs','?select=leave_id,target,sent_by_name,sent_at&order=sent_at.desc&limit=1000');
+    (rows||[]).forEach(r=>{m[r.leave_id+'|'+r.target]={by:r.sent_by_name,at:r.sent_at};}); state._lateLocal=false;
+  }catch(e){
+    state._lateLocal=true; try{ Object.assign(m,JSON.parse(localStorage.getItem(LATEMSG_LS)||'{}')); }catch(_){}
+  }
+  state._lateMsgs=m;
+}
+function lateSaveLocal(){ try{ localStorage.setItem(LATEMSG_LS,JSON.stringify(state._lateMsgs||{})); }catch(_){} }
+function lateTarget(){ return state.lmTarget==='student'?'student':'parent'; }
+function lateNumber(full,t){ return t==='student'?studentPhone(full):guardianPhone(full); }
+function lateMsgBody(full,l,t){
+  const st=l.students||{}, nm=st.name||full.name||'', roll=st.roll_no||full.roll_no||'';
+  const custom=(state.lmText||'').trim();
+  if(custom) return custom.replace(/\{name\}/gi,nm).replace(/\{roll\}/gi,roll);
+  return vgMsg('overdue',full,{name:nm,roll})[t==='student'?'student':'guardian'];
+}
+function lateRows(){
+  const t=lateTarget(), all=overdueLeaves().sort((a,b)=>overdueMins(b)-overdueMins(a)), M=state._lateMsgs||{};
+  const todo=[], sent=[];
+  all.forEach(l=>{ const full=(state.students||[]).find(x=>x.id===l.student_id)||{}; const rec=M[l.id+'|'+t]; (rec?sent:todo).push({l,full,rec,num:lateNumber(full,t)}); });
+  return {todo,sent,t};
+}
+function lateMsgCardHTML(){
+  if(!canDo('send_messages')) return '';
+  const {todo,sent,t}=lateRows(); if(!todo.length&&!sent.length) return '';
+  const M=state._lateMsgs||{}, other=t==='student'?'parent':'student';
+  const ready=todo.filter(r=>r.num).length;
+  const row=(r,isSent)=>{ const l=r.l, st=l.students||{}, full=r.full;
+    return `<div class="dues-row" style="${isSent?'':'border-color:var(--red);'}">
+      <div class="dues-main" onclick="openLeaveDetail('${escAttr(l.id)}')"><b>${esc(st.name||full.name||'')}</b>
+        <small class="muted">${esc(st.roll_no||full.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · ⏰ ${esc(lateText(overdueMins(l)))} late</small>
+        <div style="margin-top:4px;">${r.num?`<span class="mono muted">${t==='student'?'🎓':'👪'} +${esc(phoneNum(r.num))}</span>`:`<span class="badge" style="background:var(--red-soft);color:var(--red);">No ${t==='student'?'student':'parent'} number saved</span>`}
+        ${M[l.id+'|'+other]?` <span class="badge badge-paid">also sent to ${other}</span>`:''}
+        ${isSent?` <span class="badge badge-paid">✓ Sent ${esc(fmtDuration(r.rec.at))} ago${r.rec.by?' · '+esc(r.rec.by):''}</span>`:''}</div></div>
+      <div class="dues-actions">${isSent
+        ?`<button class="btn btn-ghost btn-sm" onclick="lateSend('${escAttr(l.id)}')">Send again</button><button class="btn btn-ghost btn-sm" onclick="lateUndo('${escAttr(l.id)}')" title="Move back to To send">↩</button>`
+        :`<button class="btn btn-primary btn-sm" ${r.num?'':'disabled'} onclick="lateSend('${escAttr(l.id)}')">✉ Send</button>`}</div></div>`; };
+  return `<div class="card" style="margin-bottom:18px;"><h3>📨 Late students — send message</h3>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
+      <div class="segmented"><button class="${t==='parent'?'active':''}" onclick="state.lmTarget='parent';update()">👪 Parent</button><button class="${t==='student'?'active':''}" onclick="state.lmTarget='student';update()">🎓 Student</button></div>
+      <button class="btn btn-primary btn-sm" ${ready?'':'disabled'} onclick="lateNext()">Send next (${ready} left) ▶</button>
+      <button class="link-btn" onclick="state.lmEdit=!state.lmEdit;update()">${state.lmEdit?'Hide':'✏ Edit'} message</button></div>
+    ${state.lmEdit?`<textarea id="lm-text" rows="4" style="width:100%;" placeholder="Leave empty to use the standard Hindi + English message. You can use {name} and {roll}." oninput="state.lmText=this.value">${esc(state.lmText||'')}</textarea><p class="muted" style="margin:2px 0 8px;font-size:12px;">Empty = standard message (Hindi + English). Use {name} and {roll}.</p>`:''}
+    <p class="muted" style="margin:0 0 8px;font-size:13px;">Tap <b>Send</b>: your phone's Messages app opens with the number and text ready. Press send there — the student then moves to <b>Sent</b>. It uses the SIM of the phone you are on.${state._lateLocal?' <span class="text-due">(Sent-list is saved on this phone only — run migration-v52.sql to share it between staff.)</span>':''}</p>
+    <h4 style="margin:6px 0;">To send (${todo.length})</h4>
+    ${todo.length?`<div class="dues-list">${todo.map(r=>row(r,false)).join('')}</div>`:'<p class="empty-hint">Everyone late has been messaged. ✓</p>'}
+    <h4 style="margin:14px 0 6px;">Sent (${sent.length})</h4>
+    ${sent.length?`<div class="dues-list">${sent.map(r=>row(r,true)).join('')}</div>`:'<p class="empty-hint">Nothing sent yet.</p>'}
+  </div>`;
+}
+function lateSend(leaveId){
+  if(!canDo('send_messages')){ toast('You do not have permission to send messages.','error'); return; }
+  const l=(state.leaves||[]).find(x=>x.id===leaveId); if(!l) return;
+  const t=lateTarget(), full=(state.students||[]).find(x=>x.id===l.student_id)||{}, num=phoneNum(lateNumber(full,t));
+  if(!num){ toast('No '+t+' number saved for this student.','error'); return; }
+  const href=`sms:+${num}?&body=${encodeURIComponent(lateMsgBody(full,l,t))}`;
+  lateMark(leaveId,t);                       // record first (instant), then open the phone's Messages app
+  window.location.href=href;
+}
+function lateNext(){
+  const {todo}=lateRows(); const r=todo.find(x=>x.num); if(!r){ toast('Nothing left to send.','success'); return; }
+  lateSend(r.l.id);
+}
+async function lateMark(leaveId,t){
+  state._lateMsgs=state._lateMsgs||{}; const by=state.user.name||'';
+  state._lateMsgs[leaveId+'|'+t]={by,at:new Date().toISOString()};
+  if(state._lateLocal) lateSaveLocal();
+  update();
+  if(!state._lateLocal){
+    try{ await sbUpsert('late_msgs',{leave_id:leaveId,target:t},'leave_id,target'); }
+    catch(e){ state._lateLocal=true; lateSaveLocal(); }
+  }
+}
+async function lateUndo(leaveId){
+  const t=lateTarget(); delete (state._lateMsgs||{})[leaveId+'|'+t]; if(state._lateLocal) lateSaveLocal(); update();
+  if(!state._lateLocal){ try{ await sbDelete('late_msgs',`?leave_id=eq.${leaveId}&target=eq.${t}`); }catch(e){ toast('Could not undo: '+e.message,'error'); await loadLateMsgs(); update(); } }
+}
 function setLeaveFilter(f){ state.leaveFilter=state.leaveFilter===f?'all':f; update(); }
 function leaveOutCardHTML(l){
   const st=l.students||{}, full=state.students.find(x=>x.id===l.student_id)||{}, late=overdueMins(l);
@@ -5273,11 +5357,11 @@ function renderLeavesTab(){
   if(f!=='all'||q){
     const base=(f==='out'||f==='overdue'||f==='permitted'?all:dated);
     const rows=base.filter(l=>leaveMatchesFilter(l,f)&&leaveMatchesSearch(l,q)).slice(0,300);
-    return toolbar+leaveExtraCardHTML()+`<div class="card no-pad"><table class="table"><thead><tr><th>Student</th><th>Status</th><th>Token</th><th>Reason</th><th>Granted by</th><th>Approval</th><th>Out / In</th><th></th></tr></thead>
+    return toolbar+leaveExtraCardHTML()+(f==='overdue'?lateMsgCardHTML():'')+`<div class="card no-pad"><table class="table"><thead><tr><th>Student</th><th>Status</th><th>Token</th><th>Reason</th><th>Granted by</th><th>Approval</th><th>Out / In</th><th></th></tr></thead>
       <tbody>${rows.length?rows.map(renderLeaveRow).join(''):`<tr><td colspan="8" class="empty-hint">No leaves match.</td></tr>`}</tbody></table></div>${rows.length>=300?'<p class="muted">Showing the first 300. Narrow the search or dates.</p>':''}`;
   }
   const history=dated.filter(l=>l.status!=='out'&&l.status!=='approved'||l.is_permanent&&l.status==='out').slice(0,150);
-  return toolbar+`${leaveExtraCardHTML()}${dailyLeaveCardHTML()}
+  return toolbar+`${leaveExtraCardHTML()}${lateMsgCardHTML()}${dailyLeaveCardHTML()}
   <div class="card" style="margin-bottom:18px;"><h3>Currently out (${outNow.length})</h3>
     ${outNow.length?`<div class="dues-list">${outNow.map(leaveOutCardHTML).join('')}</div>`:`<p class="empty-hint">No one is currently out.</p>`}</div>
   ${permitted.length?`<div class="card" style="margin-bottom:18px;"><h3>Permitted — not out yet (${permitted.length})</h3><table class="table"><tbody>${permitted.map(renderLeaveRow).join('')}</tbody></table></div>`:''}
@@ -7315,6 +7399,7 @@ function renderAccountRow(a){
       <label><input type="checkbox" ${perms.add_student?'checked':''} onchange="updatePermission('${escAttr(a.id)}','add_student',this.checked)" /> Add student</label>
       <label><input type="checkbox" ${perms.grant_leave?'checked':''} onchange="updatePermission('${escAttr(a.id)}','grant_leave',this.checked)" /> Grant leave</label>
       <label><input type="checkbox" ${perms.emergency_leave?'checked':''} onchange="updatePermission('${escAttr(a.id)}','emergency_leave',this.checked)" /> Emergency leave (beyond the monthly limit, no approval)</label>
+      <label><input type="checkbox" ${perms.send_messages?'checked':''} onchange="updatePermission('${escAttr(a.id)}','send_messages',this.checked)" /> Send late-student messages (SMS to student / parent)</label>
       <label><input type="checkbox" ${perms.record_payment?'checked':''} onchange="updatePermission('${escAttr(a.id)}','record_payment',this.checked)" /> Record payment</label>
       <label><input type="checkbox" ${perms.take_attendance?'checked':''} onchange="updatePermission('${escAttr(a.id)}','take_attendance',this.checked)" /> Take attendance</label>
       <label><input type="checkbox" ${perms.view_all_transactions?'checked':''} onchange="updatePermission('${escAttr(a.id)}','view_all_transactions',this.checked)" /> View all of a student's transactions</label>
