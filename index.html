@@ -1625,8 +1625,8 @@ function lockerChip(s){ return (s&&s.locker_code)?`<span class="chip" style="fon
 function lockerFieldHTML(s){
   if(!lockerOn()) return '';
   return `<label>Locker <span class="muted" style="text-transform:none;font-weight:500;">(optional, e.g. ${esc(lockerCfg()[0].p)}001)</span>
-    <div style="display:flex;gap:6px;"><input id="f-locker" value="${esc(s.locker_code||'')}" autocomplete="off" placeholder="B1001" oninput="lockerHint('f')" style="flex:1;text-transform:uppercase;" />
-    <select id="f-locker-big" onchange="lockerAuto('f')" style="max-width:150px;"><option value="">Next free in…</option>${lockerCfg().map(L=>`<option value="${escAttr(L.p)}">${esc(L.p)} (${L.n-lockerFilled(L.p)} free)</option>`).join('')}</select></div>
+    <input id="f-locker" value="${esc(s.locker_code||'')}" autocomplete="off" placeholder="B1001" oninput="lockerHint('f')" style="width:100%;min-width:0;text-transform:uppercase;" />
+    <select id="f-locker-big" onchange="lockerAuto('f')" style="width:100%;margin-top:6px;"><option value="">Next free in…</option>${lockerCfg().map(L=>`<option value="${escAttr(L.p)}">${esc(L.p)} (${L.n-lockerFilled(L.p)} free)</option>`).join('')}</select>
     <small id="f-locker-msg" class="muted"></small></label>`;
 }
 function lockerAuto(pfx){
@@ -1656,8 +1656,8 @@ function lockerAssignModalHTML(m){
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>🔐 ${st&&st.locker_code?'Change locker':'Assign locker'}</h3>
     ${st?`<p style="margin:0 0 8px;"><b>${esc(st.name)}</b> <span class="mono muted">${esc(st.roll_no)}</span>${st.locker_code?` · now <b>${esc(st.locker_code)}</b>`:''}</p>`:
     `<label>Student<input id="la-student" list="la-list" placeholder="Roll number or name" autocomplete="off" /><datalist id="la-list">${free.map(x=>`<option value="${escAttr(x.roll_no)}">${esc(x.name)}</option>`).join('')}</datalist></label>`}
-    <label>Locker box<div style="display:flex;gap:6px;"><input id="la-locker" value="${esc(m.code||(st&&st.locker_code)||'')}" autocomplete="off" placeholder="B1001" oninput="lockerHint('la')" style="flex:1;text-transform:uppercase;" />
-      <select id="la-locker-big" onchange="lockerAuto('la')" style="max-width:150px;"><option value="">Next free in…</option>${lockerCfg().map(L=>`<option value="${escAttr(L.p)}">${esc(L.p)} (${L.n-lockerFilled(L.p)} free)</option>`).join('')}</select></div><small id="la-locker-msg" class="muted"></small></label>
+    <label>Locker box<input id="la-locker" value="${esc(m.code||(st&&st.locker_code)||'')}" autocomplete="off" placeholder="B1001" oninput="lockerHint('la')" style="width:100%;min-width:0;text-transform:uppercase;" />
+      <select id="la-locker-big" onchange="lockerAuto('la')" style="width:100%;margin-top:6px;"><option value="">Next free in…</option>${lockerCfg().map(L=>`<option value="${escAttr(L.p)}">${esc(L.p)} (${L.n-lockerFilled(L.p)} free)</option>`).join('')}</select><small id="la-locker-msg" class="muted"></small></label>
     <div class="modal-actions">${st&&st.locker_code?`<button class="btn btn-ghost" style="color:var(--red);" onclick="saveLockerAssign(true)">Remove locker</button>`:`<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`}<button class="btn btn-primary" id="la-save" onclick="saveLockerAssign(false)">Save</button></div></div></div>`;
 }
 async function saveLockerAssign(remove){
@@ -6048,6 +6048,20 @@ async function loadBookRules(){
   try{ const o=await sbSelect('app_settings','?key=like.book_photo_*&select=key,value'); const f={}; (o||[]).forEach(r=>{ if(r.value==='on') f[r.key.replace('book_photo_','')]=true; }); state.bookPhoto=f; }catch(e){ state.bookPhoto={}; }
 }
 function bookPhotoOn(id){ return !!(state.bookPhoto||{})[id]; }
+async function deleteBook(id){
+  if(state.user?.role!=='admin'){toast('Only the admin can delete a book.','error');return;}
+  const book=bookCampaignById(id); if(!book) return;
+  const rec=state.bookRecipients||[], given=rec.filter(r=>!!r.given_at).length;
+  if(!confirm(`DELETE "${book.title}" completely?\n\nThis removes the book, its ${rec.length} student record(s) and ${given} "given" mark(s). It cannot be undone.`)) return;
+  if(given>0 && !confirm(`${given} student(s) are already marked as GIVEN this book. Delete anyway?`)) return;
+  try{
+    await sbRpc('book_delete',{p_id:id});
+    resetBookView(); await loadBookCampaigns(); toast('Book deleted.','success');
+  }catch(e){
+    toast(/book_delete|not find|schema cache/i.test(e.message)?'Delete needs migration-v51.sql to be run first.':e.message,'error');
+  }
+  update();
+}
 async function toggleBookPhoto(bookId,on){
   if(state.user?.role!=='admin'){toast('Only the admin can change this.','error');return;}
   try{
@@ -6190,7 +6204,8 @@ function renderBookDetail(){
   const given=(recipients||[]).filter(r=>!!r.given_at).length;
   const eligible=(recipients||[]).length;
   return `<div class="toolbar"><button class="btn btn-ghost" onclick="resetBookView();update()">← All books</button>
-    <button class="btn btn-secondary" onclick="openBookCampaign('${escAttr(book.id)}')">Refresh</button></div>
+    <button class="btn btn-secondary" onclick="openBookCampaign('${escAttr(book.id)}')">Refresh</button>
+    ${state.user?.role==='admin'?`<button class="btn btn-ghost" style="color:var(--red);margin-left:auto;" onclick="deleteBook('${escAttr(book.id)}')">🗑 Delete book</button>`:''}</div>
   <h2>${esc(book.title)}</h2><p class="muted">${book.batch_id?esc(batchName(book.batch_id)):'All permitted batches'}</p>
   <div class="book-metrics"><div class="book-metric"><strong>${eligible}</strong><span>Eligible</span></div><div class="book-metric"><strong>${given}</strong><span>Given</span></div><div class="book-metric"><strong>${eligible-given}</strong><span>Pending</span></div></div>
   ${bookRuleCardHTML(book)}
