@@ -5259,7 +5259,7 @@ function lateMsgBody(full,l,t){
 function lateRows(){
   const t=lateTarget(), all=overdueLeaves().sort((a,b)=>overdueMins(b)-overdueMins(a)), M=state._lateMsgs||{};
   const todo=[], sent=[];
-  all.forEach(l=>{ const full=(state.students||[]).find(x=>x.id===l.student_id)||{}; const rec=M[l.id+'|'+t]; (rec?sent:todo).push({l,full,rec,num:lateNumber(full,t)}); });
+  all.forEach(l=>{ const full=(state.students||[]).find(x=>x.id===l.student_id)||{}; const rec=M[l.id+'|'+t], today=!!rec&&localDateStr(new Date(rec.at))===localDateStr(); (today?sent:todo).push({l,full,rec:today?rec:null,prev:today?null:rec,num:lateNumber(full,t)}); });
   return {todo,sent,t};
 }
 function lateMsgCardHTML(){
@@ -5273,6 +5273,7 @@ function lateMsgCardHTML(){
         <small class="muted">${esc(st.roll_no||full.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · ⏰ ${esc(lateText(overdueMins(l)))} late</small>
         <div style="margin-top:4px;">${r.num?`<span class="mono muted">${t==='student'?'🎓':'👪'} +${esc(phoneNum(r.num))}</span>`:`<span class="badge" style="background:var(--red-soft);color:var(--red);">No ${t==='student'?'student':'parent'} number saved</span>`}
         ${M[l.id+'|'+other]?` <span class="badge badge-paid">also sent to ${other}</span>`:''}
+        ${r.prev?` <span class="badge" style="background:var(--amber-soft,#fff4d6);color:var(--amber,#92580a);">🔁 Still not back — last messaged ${esc(fmtDateOnly(r.prev.at))}${r.prev.by?' by '+esc(r.prev.by):''}</span>`:''}
         ${isSent?` <span class="badge badge-paid">✓ Sent ${esc(fmtDuration(r.rec.at))} ago${r.rec.by?' · '+esc(r.rec.by):''}</span>`:''}</div></div>
       <div class="dues-actions">${isSent
         ?`<button class="btn btn-ghost btn-sm" onclick="lateSend('${escAttr(l.id)}')">Send again</button><button class="btn btn-ghost btn-sm" onclick="lateUndo('${escAttr(l.id)}')" title="Move back to To send">↩</button>`
@@ -5283,10 +5284,10 @@ function lateMsgCardHTML(){
       <button class="btn btn-primary btn-sm" ${ready?'':'disabled'} onclick="lateNext()">Send next (${ready} left) ▶</button>
       <button class="link-btn" onclick="state.lmEdit=!state.lmEdit;update()">${state.lmEdit?'Hide':'✏ Edit'} message</button></div>
     ${state.lmEdit?`<textarea id="lm-text" rows="4" style="width:100%;" placeholder="Leave empty to use the standard Hindi + English message. You can use {name} and {roll}." oninput="state.lmText=this.value">${esc(state.lmText||'')}</textarea><p class="muted" style="margin:2px 0 8px;font-size:12px;">Empty = standard message (Hindi + English). Use {name} and {roll}.</p>`:''}
-    <p class="muted" style="margin:0 0 8px;font-size:13px;">Tap <b>Send</b>: your phone's Messages app opens with the number and text ready. Press send there — the student then moves to <b>Sent</b>. It uses the SIM of the phone you are on.${state._lateLocal?' <span class="text-due">(Sent-list is saved on this phone only — run migration-v52.sql to share it between staff.)</span>':''}</p>
+    <p class="muted" style="margin:0 0 8px;font-size:13px;">Tap <b>Send</b>: your phone's Messages app opens with the number and text ready. Press send there — the student then moves to <b>Sent</b>. If they are still not back the next day, they come back to <b>To send</b> automatically as a 🔁 reminder. It uses the SIM of the phone you are on.${state._lateLocal?' <span class="text-due">(Sent-list is saved on this phone only — run migration-v52.sql to share it between staff.)</span>':''}</p>
     <h4 style="margin:6px 0;">To send (${todo.length})</h4>
     ${todo.length?`<div class="dues-list">${todo.map(r=>row(r,false)).join('')}</div>`:'<p class="empty-hint">Everyone late has been messaged. ✓</p>'}
-    <h4 style="margin:14px 0 6px;">Sent (${sent.length})</h4>
+    <h4 style="margin:14px 0 6px;">Sent today (${sent.length})</h4>
     ${sent.length?`<div class="dues-list">${sent.map(r=>row(r,true)).join('')}</div>`:'<p class="empty-hint">Nothing sent yet.</p>'}
   </div>`;
 }
