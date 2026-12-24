@@ -179,6 +179,10 @@ a{color:var(--primary);}
 .be-kind-ico{font-size:22px;}
 .be-kind.on{border-color:var(--primary);background:var(--primary-soft);box-shadow:0 0 0 3px rgba(99,102,241,.12);}
 .bk-av{background-repeat:no-repeat;border-radius:12px;flex:none;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;background-size:cover;background-position:center;cursor:zoom-in;}
+.lk-bar{height:8px;border-radius:6px;background:#e5e7eb;overflow:hidden;margin-top:8px;}.lk-bar>div{height:100%;border-radius:6px;}
+.lk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:5px;}
+.lk-box{border:1px solid var(--border);background:#f0fdf4;color:#166534;border-radius:8px;padding:7px 0;font-size:12px;font-weight:700;cursor:pointer;}
+.lk-box.full{background:#fee2e2;color:#991b1b;border-color:#fecaca;}
 .be-rules{display:grid;gap:8px;margin-top:8px;}
 .be-rule{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:12px;padding:10px 12px;background:var(--surface);}
 .be-rule input{width:20px;height:20px;flex:none;margin-top:2px;padding:0;accent-color:#4f46e5;}
@@ -1056,7 +1060,7 @@ function advSearchModalHTML(){
 function filteredStudents(){
   const q = (state.search||'').trim().toLowerCase();
   let list = visibleStudents();
-  if (q) list = list.filter(s => (s.roll_no||'').toLowerCase().includes(q) || (s.name||'').toLowerCase().includes(q) || (s.room||'').toLowerCase().includes(q));
+  if (q) list = list.filter(s => (s.roll_no||'').toLowerCase().includes(q) || (s.name||'').toLowerCase().includes(q) || (s.room||'').toLowerCase().includes(q) || (s.locker_code||'').toLowerCase().includes(q));
   if (state.duesFilter==='due') list = list.filter(s=>feeBalance(s)>0);
   else if (state.duesFilter==='paid') list = list.filter(s=>feeBalance(s)<=0);
   if(false && state.studentAssignmentId && state.studentAssignmentReceipt!=='any'){
@@ -1585,11 +1589,138 @@ async function loadAllForRole(){
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
   if (state.user.role!=='gatekeeper') await Promise.all([loadVerifyCounts(),loadReceivers()]);
-  Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadFeeRequests():Promise.resolve()),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadLeaveExtra():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadComplaints():Promise.resolve()),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
+  Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadFeeRequests():Promise.resolve()),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadLeaveExtra():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadComplaints():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadLockers():Promise.resolve()),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
   startBellPoll();
   startAutoSync();
 }
 
+
+
+/* ===== Lockers: big lockers (B1, B2…) each with small boxes; a student's code looks like B1001 ===== */
+async function loadLockers(){
+  try{
+    const occ=await sbRpc('locker_occupancy',{}); state._lockerOcc={}; (occ||[]).forEach(r=>{ state._lockerOcc[String(r.code).toUpperCase()]=r.student_id; });
+    state._lockersOn=true;
+  }catch(e){ state._lockersOn=false; state._lockerOcc={}; return; }
+  try{ const r=await sbSelect('app_settings','?key=eq.locker_config&select=value&limit=1'); const v=r&&r[0]&&JSON.parse(r[0].value); state.lockerCfg=Array.isArray(v)?v.filter(x=>x&&x.p&&Number(x.n)>0).map(x=>({p:String(x.p).toUpperCase(),n:Math.min(999,Number(x.n))})):[]; }
+  catch(e){ state.lockerCfg=state.lockerCfg||[]; }
+}
+function lockerCfg(){ return state.lockerCfg||[]; }
+function lockerOn(){ return !!state._lockersOn&&lockerCfg().length>0; }
+function lockerPad(n){ return String(n).padStart(3,'0'); }
+function parseLocker(code){
+  const c=String(code||'').trim().toUpperCase().replace(/\s+/g,''); if(!c) return null;
+  for(const L of lockerCfg().slice().sort((a,b)=>b.p.length-a.p.length)){
+    if(c.startsWith(L.p)){ const rest=c.slice(L.p.length); if(/^\d{3}$/.test(rest)){ const box=parseInt(rest,10); if(box>=1&&box<=L.n) return {p:L.p,box,code:L.p+rest}; } }
+  }
+  return null;
+}
+function lockerHolder(code){ // who holds this box? returns {id, student} (student undefined if in another batch)
+  const id=(state._lockerOcc||{})[String(code).toUpperCase()]; if(!id) return null;
+  return {id,student:(state.students||[]).find(x=>x.id===id)};
+}
+function lockerFilled(prefix){ return Object.keys(state._lockerOcc||{}).filter(c=>{ const x=parseLocker(c); return x&&x.p===prefix; }).length; }
+function lockerNextFree(prefix){ const L=lockerCfg().find(x=>x.p===prefix); if(!L) return ''; for(let i=1;i<=L.n;i++){ const c=L.p+lockerPad(i); if(!(state._lockerOcc||{})[c]) return c; } return ''; }
+function lockerChip(s){ return (s&&s.locker_code)?`<span class="chip" style="font-size:11px;padding:1px 8px;background:#ecfeff;color:#0e7490;" title="Locker">🔐 ${esc(s.locker_code)}</span>`:''; }
+function lockerFieldHTML(s){
+  if(!lockerOn()) return '';
+  return `<label>Locker <span class="muted" style="text-transform:none;font-weight:500;">(optional, e.g. ${esc(lockerCfg()[0].p)}001)</span>
+    <div style="display:flex;gap:6px;"><input id="f-locker" value="${esc(s.locker_code||'')}" autocomplete="off" placeholder="B1001" oninput="lockerHint('f')" style="flex:1;text-transform:uppercase;" />
+    <select id="f-locker-big" onchange="lockerAuto('f')" style="max-width:150px;"><option value="">Next free in…</option>${lockerCfg().map(L=>`<option value="${escAttr(L.p)}">${esc(L.p)} (${L.n-lockerFilled(L.p)} free)</option>`).join('')}</select></div>
+    <small id="f-locker-msg" class="muted"></small></label>`;
+}
+function lockerAuto(pfx){
+  const sel=document.getElementById(pfx+'-locker-big'); const inp=document.getElementById(pfx+'-locker'); if(!sel||!inp||!sel.value) return;
+  const c=lockerNextFree(sel.value); if(!c){ toast(sel.value+' is full.','error'); sel.value=''; return; } inp.value=c; sel.value=''; lockerHint(pfx);
+}
+function lockerHint(pfx){
+  const inp=document.getElementById(pfx+'-locker'), msg=document.getElementById(pfx+'-locker-msg'); if(!inp||!msg) return;
+  const raw=inp.value.trim(); if(!raw){ msg.innerHTML=''; return; }
+  const x=parseLocker(raw); if(!x){ msg.innerHTML=`<span class="text-due">Not a valid box. Use a locker name + 3 digits, e.g. ${esc(lockerCfg()[0].p)}001.</span>`; return; }
+  const me=state.modal&&(state.modal.existing&&state.modal.existing.id||state.modal.studentId), h=lockerHolder(x.code);
+  msg.innerHTML=h&&h.id!==me?`<span class="text-due">Taken${h.student?' by '+esc(h.student.name)+' ('+esc(h.student.roll_no)+')':' by a student of another batch'}.</span>`:`<span class="text-paid">✓ ${esc(x.p)} · box ${x.box} — free</span>`;
+}
+function lockerCheck(raw,selfId){ // returns {ok,code,err}
+  const t=String(raw||'').trim(); if(!t) return {ok:true,code:''};
+  const x=parseLocker(t); if(!x) return {ok:false,err:'That is not a valid locker box.'};
+  const h=lockerHolder(x.code); if(h&&h.id!==selfId) return {ok:false,err:`${x.code} is already taken${h.student?' by '+h.student.name:''}.`};
+  return {ok:true,code:x.code};
+}
+function openLockerAssign(studentId,code){
+  if(!(state.user.role==='admin'||canDo('edit_student'))){ toast('You do not have permission.','error'); return; }
+  state.modal={type:'lockerAssign',studentId:studentId||null,code:code||''}; update(); setTimeout(()=>lockerHint('la'),0);
+}
+function lockerAssignModalHTML(m){
+  const st=m.studentId?(state.students||[]).find(x=>x.id===m.studentId):null;
+  const free=(state.students||[]).filter(x=>!x.locker_code&&!x.archived);
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>🔐 ${st&&st.locker_code?'Change locker':'Assign locker'}</h3>
+    ${st?`<p style="margin:0 0 8px;"><b>${esc(st.name)}</b> <span class="mono muted">${esc(st.roll_no)}</span>${st.locker_code?` · now <b>${esc(st.locker_code)}</b>`:''}</p>`:
+    `<label>Student<input id="la-student" list="la-list" placeholder="Roll number or name" autocomplete="off" /><datalist id="la-list">${free.map(x=>`<option value="${escAttr(x.roll_no)}">${esc(x.name)}</option>`).join('')}</datalist></label>`}
+    <label>Locker box<div style="display:flex;gap:6px;"><input id="la-locker" value="${esc(m.code||(st&&st.locker_code)||'')}" autocomplete="off" placeholder="B1001" oninput="lockerHint('la')" style="flex:1;text-transform:uppercase;" />
+      <select id="la-locker-big" onchange="lockerAuto('la')" style="max-width:150px;"><option value="">Next free in…</option>${lockerCfg().map(L=>`<option value="${escAttr(L.p)}">${esc(L.p)} (${L.n-lockerFilled(L.p)} free)</option>`).join('')}</select></div><small id="la-locker-msg" class="muted"></small></label>
+    <div class="modal-actions">${st&&st.locker_code?`<button class="btn btn-ghost" style="color:var(--red);" onclick="saveLockerAssign(true)">Remove locker</button>`:`<button class="btn btn-ghost" onclick="closeModal()">Cancel</button>`}<button class="btn btn-primary" id="la-save" onclick="saveLockerAssign(false)">Save</button></div></div></div>`;
+}
+async function saveLockerAssign(remove){
+  const m=state.modal; let st=m.studentId?(state.students||[]).find(x=>x.id===m.studentId):null;
+  if(!st){ const q=(document.getElementById('la-student')?.value||'').trim().toLowerCase(); st=(state.students||[]).find(x=>String(x.roll_no).toLowerCase()===q); if(!st){ toast('Choose the student by roll number.','error'); return; } }
+  const chk=remove?{ok:true,code:''}:lockerCheck(document.getElementById('la-locker').value,st.id);
+  if(!chk.ok){ toast(chk.err,'error'); return; } if(!remove&&!chk.code){ toast('Enter the locker box, e.g. '+lockerCfg()[0].p+'001.','error'); return; }
+  const btn=document.getElementById('la-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
+  try{
+    const r=await sbUpdate('students',`?id=eq.${st.id}`,{locker_code:chk.code||null}); if(!r||!r.length) throw new Error('Not saved — you may not have permission.');
+    await Promise.allSettled([loadStudents(),loadLockers(),loadActivity()]); closeModal(); toast(chk.code?`${chk.code} assigned to ${st.name}.`:'Locker removed.','success');
+  }catch(e){ toast(/duplicate|unique/i.test(e.message)?'That box was just taken by someone else — pick another.':e.message,'error'); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
+  update();
+}
+function lockerCfgModalHTML(){
+  const rows=(state._lockerEdit||lockerCfg().map(x=>({p:x.p,n:x.n})));
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>⚙ Big lockers</h3>
+    <p class="muted" style="margin:0 0 8px;font-size:13px;">Each big locker has a short name and a number of small boxes. A student's box is the name + 3 digits, e.g. <b>B1001</b> = big locker B1, box 1.</p>
+    <div id="lk-rows">${rows.map((r,i)=>`<div style="display:flex;gap:6px;margin-bottom:6px;align-items:center;"><input class="lk-p" value="${esc(r.p)}" maxlength="8" placeholder="B1" style="width:90px;text-transform:uppercase;" /><span class="muted">boxes</span><input class="lk-n" type="number" min="1" max="999" value="${r.n}" style="width:90px;" /><button class="icon-btn" onclick="lockerCfgDel(${i})" title="Remove">✕</button></div>`).join('')}</div>
+    <button class="btn btn-secondary btn-sm" onclick="lockerCfgAdd()">＋ Add big locker</button>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="state._lockerEdit=null;closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveLockerCfg()">Save</button></div></div></div>`;
+}
+function lockerCfgRead(){ return [...document.querySelectorAll('#lk-rows > div')].map(d=>({p:(d.querySelector('.lk-p').value||'').trim().toUpperCase(),n:parseInt(d.querySelector('.lk-n').value,10)||0})); }
+function lockerCfgAdd(){ const r=lockerCfgRead(); let i=r.length+1; while(r.some(x=>x.p==='B'+i)) i++; r.push({p:'B'+i,n:(r[r.length-1]||{}).n||100}); state._lockerEdit=r; update(); }
+function lockerCfgDel(i){ const r=lockerCfgRead(); r.splice(i,1); state._lockerEdit=r; update(); }
+function openLockerCfg(){ if(state.user.role!=='admin') return; state._lockerEdit=null; state.modal={type:'lockerCfg'}; update(); }
+async function saveLockerCfg(){
+  const rows=lockerCfgRead(); if(!rows.length){ toast('Add at least one big locker.','error'); return; }
+  const seen=new Set();
+  for(const r of rows){ if(!/^[A-Z0-9]{1,8}$/.test(r.p)){ toast('Locker names use letters and numbers only (e.g. B1).','error'); return; } if(seen.has(r.p)){ toast(r.p+' is used twice.','error'); return; } seen.add(r.p); if(r.n<1||r.n>999){ toast('Boxes must be between 1 and 999.','error'); return; } }
+  const old=lockerCfg(); const oldCodes=Object.keys(state._lockerOcc||{});
+  const lost=oldCodes.filter(c=>{ const L=rows.find(r=>c.startsWith(r.p)&&/^\d{3}$/.test(c.slice(r.p.length))&&parseInt(c.slice(r.p.length),10)<=r.n); return !L; });
+  if(lost.length){ toast(`${lost.length} student(s) hold boxes that would no longer exist (e.g. ${lost[0]}). Move them first, or keep those lockers.`,'error'); return; }
+  try{ await sbUpsert('app_settings',{key:'locker_config',value:JSON.stringify(rows)},'key'); state.lockerCfg=rows.slice(); state._lockerEdit=null; closeModal(); toast('Lockers saved.','success'); }
+  catch(e){ toast(e.message,'error'); } update();
+}
+async function lockerQuickSetup(){
+  const k=Math.max(1,Math.min(30,parseInt(document.getElementById('lk-count')?.value,10)||5)), n=Math.max(1,Math.min(999,parseInt(document.getElementById('lk-cap')?.value,10)||100));
+  const rows=Array.from({length:k},(_,i)=>({p:'B'+(i+1),n}));
+  try{ await sbUpsert('app_settings',{key:'locker_config',value:JSON.stringify(rows)},'key'); state.lockerCfg=rows; toast(`${k} big lockers created (B1…B${k}).`,'success'); }catch(e){ toast(e.message,'error'); } update();
+}
+function renderLockersTab(){
+  if(!state._lockersOn) return `<div class="card"><h3>🔐 Lockers</h3><p class="muted">This section needs one database step: run <b>migration-v50.sql</b> in Supabase, then refresh.</p></div>`;
+  const isAdmin=state.user.role==='admin', cfg=lockerCfg();
+  if(!cfg.length) return `<div class="card"><h3>🔐 Lockers</h3>${isAdmin?`<p class="muted">Set up your big lockers. You can change names and sizes later.</p><div class="form-grid"><label>How many big lockers<input id="lk-count" type="number" min="1" max="30" value="5" /></label><label>Boxes in each<input id="lk-cap" type="number" min="1" max="999" value="100" /></label></div><button class="btn btn-primary" onclick="lockerQuickSetup()">Create lockers B1, B2, B3…</button>`:'<p class="muted">The admin has not set up the lockers yet.</p>'}</div>`;
+  const total=cfg.reduce((a,L)=>a+L.n,0), filled=cfg.reduce((a,L)=>a+lockerFilled(L.p),0), canEdit=isAdmin||canDo('edit_student');
+  const noLocker=(state.students||[]).filter(x=>!x.locker_code&&!x.archived), q=(state.lockerSearch||'').trim().toLowerCase();
+  const openP=state.lockerOpen||cfg[0].p;
+  const tile=(n,l,cls)=>`<div class="stat-card ${cls||''}"><div class="stat-num">${n}</div><div class="stat-label">${l}</div></div>`;
+  const card=L=>{ const f=lockerFilled(L.p), pct=Math.round(f/L.n*100), isOpen=openP===L.p;
+    const boxes=isOpen?Array.from({length:L.n},(_,i)=>{ const c=L.p+lockerPad(i+1), h=lockerHolder(c); const nm=h?(h.student?h.student.name+' · '+h.student.roll_no:'Another batch'):'Free';
+      return `<button class="lk-box ${h?'full':''}" title="${escAttr(c+' — '+nm)}" onclick="${h?(h.student?`openStudentProfile('${escAttr(h.student.roll_no)}')`:`toast('${c} is used by a student of another batch.')`):(canEdit?`openLockerAssign(null,'${c}')`:'')}">${i+1}</button>`; }).join(''):'';
+    return `<div class="card" style="margin-bottom:12px;"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;cursor:pointer;" onclick="state.lockerOpen='${isOpen?'':escAttr(L.p)}';update()">
+        <div><b style="font-size:17px;">${esc(L.p)}</b> <span class="muted">· ${f} of ${L.n} full · ${L.n-f} free</span></div><span class="muted">${isOpen?'▲':'▼'}</span></div>
+      <div class="lk-bar"><div style="width:${pct}%;background:${pct>=100?'var(--red)':pct>=80?'var(--amber)':'var(--green,#16a34a)'};"></div></div>
+      ${isOpen?`<div class="muted" style="font-size:12px;margin:8px 0 6px;">Tap a free box to give it to a student · tap a full box to open the student.</div><div class="lk-grid">${boxes}</div>`:''}</div>`; };
+  const list=noLocker.filter(x=>!q||[x.name,x.roll_no,x.room].some(v=>String(v||'').toLowerCase().includes(q))).slice(0,40);
+  return `<div class="toolbar"><div class="toolbar-actions">${isAdmin?`<button class="btn btn-secondary" onclick="openLockerCfg()">⚙ Edit lockers</button>`:''}${canEdit?`<button class="btn btn-primary" onclick="openLockerAssign(null,'')">+ Assign locker</button>`:''}</div></div>
+    <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));">${tile(cfg.length,'Big lockers')}${tile(filled+' / '+total,'Boxes full')}${tile(total-filled,'Boxes free')}${tile(noLocker.length,'Students without a locker',noLocker.length?'stat-due':'')}</div>
+    ${cfg.map(card).join('')}
+    <div class="card"><h3 style="margin:0 0 6px;">Students without a locker (${noLocker.length})</h3><input class="search-input" type="search" placeholder="Search name, roll or room…" value="${esc(state.lockerSearch||'')}" oninput="state.lockerSearch=this.value;update()" style="width:100%;margin-bottom:8px;" />
+      ${list.length?`<div class="dues-list">${list.map(x=>`<div class="dues-row"><div class="dues-main" onclick="openStudentProfile('${escAttr(x.roll_no)}')"><b>${esc(x.name)}</b><small class="muted">${esc(x.roll_no)} · Room ${esc(x.room||'—')}</small></div><div class="dues-actions">${canEdit?`<button class="btn btn-secondary btn-sm" onclick="openLockerAssign('${escAttr(x.id)}','')">Assign</button>`:''}</div></div>`).join('')}</div>`:'<p class="empty-hint" style="margin:0;">Everyone has a locker. 🎉</p>'}</div>`;
+}
 
 /* ===== Complaints: record, mark as Warning or Fine, resolve ===== */
 const COMPLAINT_CATS=['Discipline','Noise','Cleanliness','Property damage','Late / rules','Fight / misbehaviour','Mess / food','Other'];
@@ -2056,7 +2187,7 @@ function navHTML(items, current, setter){
 function renderAdminShell(){
   const pendingCount = state.loginRequests.filter(r=>r.status==='pending').length;
   return `<div class="app-shell">
-    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['complaints','Complain'],['transactions','Transactions'],['dues','Dues'],['batches','Batches'],['rooms','Rooms'],['missing','Missing Info'],['attendance','Attendance'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
+    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['complaints','Complain'],['transactions','Transactions'],['dues','Dues'],['batches','Batches'],['rooms','Rooms'],['lockers','Lockers'],['missing','Missing Info'],['attendance','Attendance'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
     <div class="main-col">
       ${renderTopbar()}
       <main class="main">
@@ -2066,6 +2197,7 @@ function renderAdminShell(){
            state.adminTab==='complaints'?renderComplaintsTab():
            state.adminTab==='batches'?renderBatchesTab():
            state.adminTab==='rooms'?renderRoomsTab():
+           state.adminTab==='lockers'?renderLockersTab():
            state.adminTab==='dues'?renderDuesTab():
            state.adminTab==='missing'?renderMissingTab():
            state.adminTab==='attendance'?renderAttendanceTab():
@@ -2087,6 +2219,7 @@ function setAdminTab(tab){
   update();
   if (tab==='leaves') loadLeaves().then(update);
   if (tab==='complaints') loadComplaints().then(update);
+  if (tab==='lockers') loadLockers().then(update);
   if (tab==='rooms') loadRoomCaps().then(update);
   if (tab==='books') loadBookCampaigns().then(update);
   if (tab==='requests') loadLoginRequests().then(update);
@@ -2910,7 +3043,7 @@ function renderStudentCard(s){
       ${studentInitialsAvatar(s,'sc-avatar')}
       <div style="min-width:0;">
         <div class="sc-name">${esc(s.name)}</div>
-        <div class="sc-roll">${esc(s.roll_no)}${verifySummaryBadge(s)}</div>
+        <div class="sc-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)}</div>
       </div>
       ${due>0? `<span class="pay-pill" title="Dues pending">₹</span>` : `<span class="paid-tick" title="Fully paid — fee cleared">⭐</span>`}
     </div>
@@ -3631,6 +3764,7 @@ function studentFormModalHTML(existing, contacts){
         <label>Room no.<input id="f-room" list="room-options" autocomplete="off" placeholder="Type to search or add a room" value="${esc(s.room||'')}" oninput="roomHint()" onfocus="roomHint()" />
           <datalist id="room-options">${roomOptionsHTML(s)}</datalist>
           <small id="room-hint" class="muted"></small></label>
+        ${lockerFieldHTML(s)}
         <label>Gender<select id="f-gender">
           <option value="" ${!s.gender?'selected':''}>— Not specified —</option>
           <option value="male" ${s.gender==='male'?'selected':''}>Male</option>
@@ -3724,6 +3858,8 @@ async function submitStudentForm(){
   const rollNo = document.getElementById('f-rollno').value.trim();
   const name = toTitleCase(document.getElementById('f-name').value.trim());
   const room = document.getElementById('f-room').value.trim();
+  let lockerCode=null, lockerTouched=false;
+  { const li=document.getElementById('f-locker'); if(li){ const ck=lockerCheck(li.value,(state.modal.existing&&state.modal.existing.id)||null); if(!ck.ok){ toast(ck.err,'error'); li.focus(); return; } lockerCode=ck.code||null; lockerTouched=true; } }
   const gender = document.getElementById('f-gender').value || null;
   const batchId = document.getElementById('f-batch').value || null;
   if(batchId && state.batches.find(b=>b.id===batchId)?.is_archived){toast('An archived batch cannot receive new students.','error');return;}
@@ -3762,6 +3898,7 @@ async function submitStudentForm(){
   const payload = { name, room, gender, batch_id:batchId, father_name:father, mother_name:mother,
     addr_village_town:addrVillage, addr_po:addrPo, addr_ps:addrPs, addr_district:addrDistrict, addr_state:addrState, addr_pin:addrPin,
     contacts, fee_mode:feeMode, fee_total:feeTotal };
+  if(lockerTouched&&(lockerCode||(state.modal.existing&&state.modal.existing.locker_code))) payload.locker_code=lockerCode;
   if(state._feeCols===true && document.getElementById('f-adm')){
     const mo=feeMode==='monthly';
     payload.admission_fee=mo?Math.max(0,Number(document.getElementById('f-adm').value)||0):0;
@@ -4095,7 +4232,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         <div class="profile-photo" id="profile-photo-holder" onclick="openPhotoLightbox(this)" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
         <div>
           <div class="profile-name">${esc(s.name)}</div>
-          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)}</div>
+          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)}${(state.user.role==='admin'||canDo('edit_student'))&&lockerOn()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();openLockerAssign('${escAttr(s.id)}','')">🔐 ${s.locker_code?'Change':'Assign locker'}</button>`:''}</div>
           ${currentLeave ? `<span class="out-pill" style="margin-top:6px;">● ${currentLeave.status==='out'?'Out since '+fmtTime(currentLeave.out_at):'Permitted · token '+esc(currentLeave.token||'')}</span>` : ''}
         </div>
       </div>
@@ -7332,6 +7469,7 @@ function renderAccountantShell(){
       if(canDo('take_attendance'))t.push(['attendance','Attendance']);
       if(canDo('manage_books'))t.push(['books','Books']);
       if(canDo('edit_student'))t.push(['complaints','Complain']);
+      if(canDo('edit_student'))t.push(['lockers','Lockers']);
       if(canDo('edit_student'))t.push(['missing','Missing']);
       t.push(['myactivity','My activity']);
       const btn=x=>`<button class="tab-btn ${state.accTab===x[0]?'active':''}" onclick="setAccTab('${x[0]}')">${x[1]}</button>`;
@@ -7346,6 +7484,7 @@ function renderAccountantShell(){
        state.accTab==='students'?renderStudentsTab():
       state.accTab==='leaves'?renderLeavesTab():
       (state.accTab==='complaints'&&canDo('edit_student'))?renderComplaintsTab():
+      (state.accTab==='lockers'&&canDo('edit_student'))?renderLockersTab():
       (state.accTab==='missing'&&canDo('edit_student'))?renderMissingTab():
       state.accTab==='rooms'?renderRoomsTab():
       (state.accTab==='dues'&&canDo('view_dues'))?renderDuesTab():
@@ -7360,6 +7499,7 @@ function setAccTab(tab){
   update();
   if (tab==='leaves') loadLeaves().then(update);
   if (tab==='complaints') loadComplaints().then(update);
+  if (tab==='lockers') loadLockers().then(update);
   if (tab==='rooms') loadRoomCaps().then(update);
   if (tab==='attendance'){ if (!state.attDate) state.attDate = localDateStr(); loadAttendanceForDate(state.attDate).then(list=>{ state._attendanceList=list; update(); }); }
   if (tab==='myactivity'){ state._myPayments=null; loadMyActivity().then(update); }
@@ -7868,6 +8008,8 @@ function renderModal(){
     case 'subPkg': return subPkgModalHTML(state.modal);
     case 'complaintForm': return complaintModalHTML(state.modal);
     case 'rejectNote': return rejectNoteModalHTML(state.modal);
+    case 'lockerAssign': return lockerAssignModalHTML(state.modal);
+    case 'lockerCfg': return lockerCfgModalHTML();
     case 'bookFace': return bookFaceModalHTML(state.modal);
     case 'eReceipt': return eReceiptModalHTML(state.modal);
     case 'newBook': return newBookModalHTML();
