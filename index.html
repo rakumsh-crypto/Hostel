@@ -1726,7 +1726,45 @@ function renderLockersTab(){
 const COMPLAINT_CATS=['Discipline','Noise','Cleanliness','Property damage','Late / rules','Fight / misbehaviour','Mess / food','Other'];
 async function loadComplaints(){
   try{ state.complaints=(await sbSelect('complaints','?select=*,students(roll_no,name,room,batch_id)&order=created_at.desc&limit=600'))||[]; state._complaintsOn=true; }
-  catch(e){ state.complaints=[]; state._complaintsOn=false; }
+  catch(e){ state.complaints=[]; state._complaintsOn=false; return; }
+  state._cpPhotoOn=state.complaints.length?('photo_path' in state.complaints[0]):await sbSelect('complaints','?select=photo_path&limit=1').then(()=>true,()=>false);
+  if(state._cpPhotoOn) void complaintPhotoCleanup();
+}
+const CP_PHOTO_DAYS=7;
+function cpPhotoLeftDays(c){ if(!c||!c.photo_path||!c.photo_at) return 0; return Math.ceil((new Date(c.photo_at).getTime()+CP_PHOTO_DAYS*86400000-Date.now())/86400000); }
+// Deletes expired photos (file + link). Runs whenever complaints are loaded by someone who may edit them.
+async function complaintPhotoCleanup(){
+  if(state._cpCleaning||!(state.user&&(state.user.role==='admin'||canDo('edit_student')))) return; state._cpCleaning=true;
+  try{
+    const old=(state.complaints||[]).filter(c=>c.photo_path&&c.photo_at&&cpPhotoLeftDays(c)<=0);
+    for(const c of old){
+      await sbDeleteFile('complaint-photos',c.photo_path);
+      try{ const r=await sbUpdate('complaints',`?id=eq.${c.id}`,{photo_path:null}); if(r&&r.length){ c.photo_path=null; c.photo_at=null; } }catch(e){}
+    }
+  }finally{ state._cpCleaning=false; }
+}
+async function viewComplaintPhoto(id){
+  const c=(state.complaints||[]).find(x=>x.id===id); if(!c||!c.photo_path||cpPhotoLeftDays(c)<=0){ toast('This photo has expired and was deleted.','error'); return; }
+  try{
+    const url=await sbSignedUrl('complaint-photos',c.photo_path,120); if(!url) throw new Error('Could not open the photo.');
+    const ov=document.createElement('div'); ov.className='modal-overlay'; ov.style.zIndex=200; ov.onclick=e=>{ if(e.target===ov) ov.remove(); };
+    ov.innerHTML=`<div class="modal" style="max-width:640px;"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b>📷 ${esc((c.students||{}).name||'')} — ${esc(c.category)}</b><button class="btn btn-secondary btn-sm" onclick="this.closest('.modal-overlay').remove()">Close</button></div>
+      <img src="${url}" alt="Complaint photo" style="width:100%;border-radius:8px;" /><p class="muted" style="font-size:12px;margin-top:8px;">Deleted automatically in ${cpPhotoLeftDays(c)} day(s).</p></div>`;
+    document.body.appendChild(ov);
+  }catch(e){ toast(e.message,'error'); }
+}
+function cpPickPhoto(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return; const pv=document.getElementById('cp-prev'); if(pv) pv.textContent='Compressing…';
+  resizeImageForUpload(f,{maxDim:1280,maxBytes:180*1024,quality:.8}).then(b=>{
+    state._cpBlob=b; state._cpRemove=false; if(state._cpUrl) URL.revokeObjectURL(state._cpUrl); state._cpUrl=URL.createObjectURL(b); cpPreview();
+  }).catch(e=>{ toast(e.message,'error'); state._cpBlob=null; cpPreview(); inp.value=''; });
+}
+function cpRemovePhoto(){ state._cpBlob=null; state._cpRemove=true; const i=document.getElementById('cp-file'); if(i) i.value=''; cpPreview(); }
+function cpPreview(){
+  const pv=document.getElementById('cp-prev'); if(!pv) return; const c=state.modal&&state.modal.id?(state.complaints||[]).find(x=>x.id===state.modal.id):null;
+  const had=c&&c.photo_path&&cpPhotoLeftDays(c)>0&&!state._cpRemove;
+  pv.innerHTML=state._cpBlob?`<img src="${state._cpUrl}" style="max-width:100%;max-height:180px;border-radius:8px;display:block;" /><small class="muted">${Math.round(state._cpBlob.size/1024)} KB after compression · <button type="button" class="link-btn" onclick="cpRemovePhoto()">Remove</button></small>`
+    :had?`<small>📷 Photo attached (deleted in ${cpPhotoLeftDays(c)} day(s)) · <button type="button" class="link-btn" onclick="viewComplaintPhoto('${escAttr(c.id)}')">View</button> · <button type="button" class="link-btn" onclick="cpRemovePhoto()">Remove</button></small>`:'';
 }
 function complaintsOf(studentId){ return (state.complaints||[]).filter(c=>c.student_id===studentId); }
 function complaintSummary(studentId){
@@ -1756,7 +1794,7 @@ function renderComplaintsTab(){
         <div style="cursor:pointer;" onclick="openStudentProfile('${escAttr(st.roll_no||'')}')"><b>${esc(st.name||'Student')}</b> <span class="mono muted">${esc(st.roll_no||'')}</span>${st.room?` <span class="muted">· Room ${esc(st.room)}</span>`:''}${rep?` <span class="badge" style="background:#fee2e2;color:#b91c1c;">Repeat · ${per[c.student_id]}</span>`:''}</div>
         <div>${act} ${c.status==='resolved'?'<span class="badge" style="background:#eef2ff;color:#4338ca;">✓ Resolved</span>':''}</div></div>
       <div style="margin:6px 0 2px;"><span class="chip">${esc(c.category)}</span> <span class="muted" style="font-size:12.5px;">${d} · by ${esc(c.created_by_name||'staff')}</span></div>
-      <div style="font-size:14px;white-space:pre-wrap;">${esc(c.details)}</div>${c.resolution_note?`<div class="muted" style="font-size:12.5px;margin-top:4px;">Outcome: ${esc(c.resolution_note)}${c.resolved_by_name?' — '+esc(c.resolved_by_name):''}</div>`:''}
+      <div style="font-size:14px;white-space:pre-wrap;">${esc(c.details)}</div>${c.photo_path&&cpPhotoLeftDays(c)>0?`<button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="viewComplaintPhoto('${escAttr(c.id)}')">📷 View photo <span class="muted">· ${cpPhotoLeftDays(c)}d left</span></button>`:''}${c.resolution_note?`<div class="muted" style="font-size:12.5px;margin-top:4px;">Outcome: ${esc(c.resolution_note)}${c.resolved_by_name?' — '+esc(c.resolved_by_name):''}</div>`:''}
       ${canEdit?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="openComplaint('${escAttr(c.id)}')">✎ Edit / action</button>${c.action==='fine'&&!c.fine_paid?`<button class="btn btn-secondary btn-sm" onclick="complaintFinePaid('${escAttr(c.id)}')">₹ Fine collected</button>`:''}${c.status==='open'?`<button class="btn btn-secondary btn-sm" onclick="complaintResolve('${escAttr(c.id)}')">✓ Resolve</button>`:`<button class="btn btn-ghost btn-sm" onclick="complaintReopen('${escAttr(c.id)}')">Reopen</button>`}${state.user.role==='admin'?`<button class="btn btn-ghost btn-sm" style="color:var(--red);" onclick="complaintDelete('${escAttr(c.id)}')">Delete</button>`:''}</div>`:''}</div>`; };
   return `<div class="toolbar"><input class="search-input" type="search" placeholder="Search student, roll, room, category or text…" value="${esc(state.complaintSearch||'')}" oninput="state.complaintSearch=this.value;update()" />
     <div class="toolbar-actions">${canEdit?`<button class="btn btn-primary" onclick="openComplaint(null)">+ New complaint</button>`:''}</div></div>
@@ -1765,7 +1803,7 @@ function renderComplaintsTab(){
 }
 function openComplaint(id){
   if(!(state.user.role==='admin'||canDo('edit_student'))){ toast('You do not have permission.','error'); return; }
-  state.modal={type:'complaintForm',id}; update();
+  state._cpBlob=null; state._cpRemove=false; state.modal={type:'complaintForm',id}; update(); setTimeout(cpPreview,0);
 }
 function complaintModalHTML(m){
   const c=m.id?(state.complaints||[]).find(x=>x.id===m.id):null, st=c&&c.students||{};
@@ -1778,6 +1816,8 @@ function complaintModalHTML(m){
     <div style="margin:10px 0 4px;font-weight:700;font-size:13px;">Action</div>
     <div class="segmented" id="cp-act">${[['none','Just note it'],['warning','⚠ Warning'],['fine','₹ Fine']].map(([k,l])=>`<button type="button" class="${act===k?'active':''}" data-v="${k}" onclick="complaintSetAct('${k}')">${l}</button>`).join('')}</div>
     <div id="cp-fine" style="display:${act==='fine'?'':'none'};margin-top:8px;"><div class="form-grid"><label>Fine amount (₹)<input id="cp-amt" type="number" min="1" value="${c&&c.fine_amount?c.fine_amount:''}" placeholder="e.g. 200" /></label></div></div>
+    ${state._cpPhotoOn?`<div style="margin:10px 0 4px;font-weight:700;font-size:13px;">📷 Photo <span class="muted" style="font-weight:500;">(optional · compressed automatically · deleted after ${CP_PHOTO_DAYS} days)</span></div>
+    <input id="cp-file" type="file" accept="image/*" onchange="cpPickPhoto(this)" /><div id="cp-prev" style="margin-top:6px;"></div>`:''}
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="cp-save" onclick="saveComplaint()">Save</button></div></div></div>`;
 }
 function complaintSetAct(k){ state._cpAct=k; document.querySelectorAll('#cp-act button').forEach(b=>b.classList.toggle('active',b.dataset.v===k)); const f=document.getElementById('cp-fine'); if(f) f.style.display=k==='fine'?'':'none'; }
@@ -1790,9 +1830,20 @@ async function saveComplaint(){
   let st=c&&c.student_id; if(!c){ const roll=(document.getElementById('cp-student').value||'').trim().toLowerCase(); const s=(state.students||[]).find(x=>String(x.roll_no).toLowerCase()===roll)||((state.students||[]).filter(x=>String(x.name).toLowerCase()===roll).length===1?state.students.find(x=>String(x.name).toLowerCase()===roll):null); if(!s){ toast('Choose a student from the list (roll number).','error'); return; } st=s.id; }
   const btn=document.getElementById('cp-save'); if(btn){ btn.disabled=true; btn.textContent='Saving…'; }
   try{
-    if(c){ const r=await sbUpdate('complaints',`?id=eq.${c.id}`,{category:cat,details,action:act,fine_amount:amt,fine_paid:act==='fine'?!!c.fine_paid:false}); if(!r||!r.length) throw new Error('Not saved — you may not have permission.'); }
-    else await sbInsert('complaints',{student_id:st,category:cat,details,action:act,fine_amount:amt});
-    await Promise.allSettled([loadComplaints(),loadActivity()]); closeModal(); toast(c?'Complaint updated.':'Complaint recorded.','success');
+    let newPath=null, photoMsg='';
+    if(state._cpPhotoOn&&state._cpBlob){
+      try{ newPath=(crypto.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random().toString(36).slice(2))+'.jpg'; await sbUploadFile('complaint-photos',newPath,state._cpBlob); }
+      catch(e){ newPath=null; photoMsg=' The photo could not be saved (run migration-v53.sql).'; }
+    }
+    const oldPath=c&&c.photo_path, base={category:cat,details,action:act,fine_amount:amt};
+    if(c){
+      const patch={...base,fine_paid:act==='fine'?!!c.fine_paid:false};
+      if(state._cpPhotoOn&&(newPath||state._cpRemove)) patch.photo_path=newPath||null;
+      const r=await sbUpdate('complaints',`?id=eq.${c.id}`,patch); if(!r||!r.length) throw new Error('Not saved — you may not have permission.');
+      if(patch.photo_path!==undefined&&oldPath) await sbDeleteFile('complaint-photos',oldPath);
+    }else await sbInsert('complaints',{student_id:st,...base,...(newPath?{photo_path:newPath}:{})});
+    state._cpBlob=null; state._cpRemove=false;
+    await Promise.allSettled([loadComplaints(),loadActivity()]); closeModal(); toast((c?'Complaint updated.':'Complaint recorded.')+photoMsg,photoMsg?'error':'success');
   }catch(e){ toast(e.message,'error'); if(btn){ btn.disabled=false; btn.textContent='Save'; } }
   update();
 }
@@ -1803,7 +1854,7 @@ async function complaintPatch(id,patch,msg){
 function complaintFinePaid(id){ confirmAction('Mark this fine as collected?',()=>complaintPatch(id,{fine_paid:true},'Fine marked as collected.')); }
 function complaintResolve(id){ confirmAction('Resolve this complaint?',()=>complaintPatch(id,{status:'resolved'},'Resolved.')); }
 function complaintReopen(id){ complaintPatch(id,{status:'open'},'Reopened.'); }
-function complaintDelete(id){ confirmAction('Delete this complaint permanently?',async()=>{ try{ const r=await sbDelete('complaints',`?id=eq.${id}`); await loadComplaints(); toast('Deleted.','success'); }catch(e){ toast(e.message,'error'); } update(); }); }
+function complaintDelete(id){ confirmAction('Delete this complaint permanently?',async()=>{ try{ const pc=(state.complaints||[]).find(x=>x.id===id); const r=await sbDelete('complaints',`?id=eq.${id}`); if(pc&&pc.photo_path) await sbDeleteFile('complaint-photos',pc.photo_path); await loadComplaints(); toast('Deleted.','success'); }catch(e){ toast(e.message,'error'); } update(); }); }
 
 /* ---------- Monthly leave limit: a 3rd leave needs ONE admin approval ---------- */
 async function loadLeaveExtra(){
@@ -5248,6 +5299,7 @@ async function loadLateMsgs(){
   state._lateMsgs=m;
 }
 function lateSaveLocal(){ try{ localStorage.setItem(LATEMSG_LS,JSON.stringify(state._lateMsgs||{})); }catch(_){} }
+function lateChan(){ return state.lmChan==='wa'?'wa':'sms'; }
 function lateTarget(){ return state.lmTarget==='student'?'student':'parent'; }
 function lateNumber(full,t){ return t==='student'?studentPhone(full):guardianPhone(full); }
 function lateMsgBody(full,l,t){
@@ -5277,14 +5329,15 @@ function lateMsgCardHTML(){
         ${isSent?` <span class="badge badge-paid">✓ Sent ${esc(fmtDuration(r.rec.at))} ago${r.rec.by?' · '+esc(r.rec.by):''}</span>`:''}</div></div>
       <div class="dues-actions">${isSent
         ?`<button class="btn btn-ghost btn-sm" onclick="lateSend('${escAttr(l.id)}')">Send again</button><button class="btn btn-ghost btn-sm" onclick="lateUndo('${escAttr(l.id)}')" title="Move back to To send">↩</button>`
-        :`<button class="btn btn-primary btn-sm" ${r.num?'':'disabled'} onclick="lateSend('${escAttr(l.id)}')">✉ Send</button>`}</div></div>`; };
+        :`<button class="btn btn-primary btn-sm" ${r.num?'':'disabled'} onclick="lateSend('${escAttr(l.id)}')">${lateChan()==='wa'?'💬':'✉'} Send</button>`}</div></div>`; };
   return `<div class="card" style="margin-bottom:18px;"><h3>📨 Late students — send message</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       <div class="segmented"><button class="${t==='parent'?'active':''}" onclick="state.lmTarget='parent';update()">👪 Parent</button><button class="${t==='student'?'active':''}" onclick="state.lmTarget='student';update()">🎓 Student</button></div>
+      <div class="segmented"><button class="${lateChan()==='sms'?'active':''}" onclick="state.lmChan='sms';update()">✉ SMS</button><button class="${lateChan()==='wa'?'active':''}" onclick="state.lmChan='wa';update()">💬 WhatsApp</button></div>
       <button class="btn btn-primary btn-sm" ${ready?'':'disabled'} onclick="lateNext()">Send next (${ready} left) ▶</button>
       <button class="link-btn" onclick="state.lmEdit=!state.lmEdit;update()">${state.lmEdit?'Hide':'✏ Edit'} message</button></div>
     ${state.lmEdit?`<textarea id="lm-text" rows="4" style="width:100%;" placeholder="Leave empty to use the standard Hindi + English message. You can use {name} and {roll}." oninput="state.lmText=this.value">${esc(state.lmText||'')}</textarea><p class="muted" style="margin:2px 0 8px;font-size:12px;">Empty = standard message (Hindi + English). Use {name} and {roll}.</p>`:''}
-    <p class="muted" style="margin:0 0 8px;font-size:13px;">Tap <b>Send</b>: your phone's Messages app opens with the number and text ready. Press send there — the student then moves to <b>Sent</b>. If they are still not back the next day, they come back to <b>To send</b> automatically as a 🔁 reminder. It uses the SIM of the phone you are on.${state._lateLocal?' <span class="text-due">(Sent-list is saved on this phone only — run migration-v52.sql to share it between staff.)</span>':''}</p>
+    <p class="muted" style="margin:0 0 8px;font-size:13px;">Tap <b>Send</b>: your phone's ${lateChan()==='wa'?'WhatsApp':'Messages app'} opens with the number and text ready. Press send there — the student then moves to <b>Sent</b>. If they are still not back the next day, they come back to <b>To send</b> automatically as a 🔁 reminder. ${lateChan()==='wa'?'The number must have WhatsApp.':'It uses the SIM of the phone you are on.'}${state._lateLocal?' <span class="text-due">(Sent-list is saved on this phone only — run migration-v52.sql to share it between staff.)</span>':''}</p>
     <h4 style="margin:6px 0;">To send (${todo.length})</h4>
     ${todo.length?`<div class="dues-list">${todo.map(r=>row(r,false)).join('')}</div>`:'<p class="empty-hint">Everyone late has been messaged. ✓</p>'}
     <h4 style="margin:14px 0 6px;">Sent today (${sent.length})</h4>
@@ -5296,7 +5349,8 @@ function lateSend(leaveId){
   const l=(state.leaves||[]).find(x=>x.id===leaveId); if(!l) return;
   const t=lateTarget(), full=(state.students||[]).find(x=>x.id===l.student_id)||{}, num=phoneNum(lateNumber(full,t));
   if(!num){ toast('No '+t+' number saved for this student.','error'); return; }
-  const href=`sms:+${num}?&body=${encodeURIComponent(lateMsgBody(full,l,t))}`;
+  const body=encodeURIComponent(lateMsgBody(full,l,t));
+  const href=lateChan()==='wa'?`https://wa.me/${num}?text=${body}`:`sms:+${num}?&body=${body}`;
   lateMark(leaveId,t);                       // record first (instant), then open the phone's Messages app
   window.location.href=href;
 }
