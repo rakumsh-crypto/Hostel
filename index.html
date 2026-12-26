@@ -5388,8 +5388,10 @@ const LATEMSG_LS='hostel_latemsg';
 async function loadLateMsgs(){
   const m={};
   try{
-    const rows=await sbSelect('late_msgs','?select=leave_id,target,sent_by_name,sent_at&order=sent_at.desc&limit=1000');
-    (rows||[]).forEach(r=>{m[r.leave_id+'|'+r.target]={by:r.sent_by_name,at:r.sent_at};}); state._lateLocal=false;
+    let rows; try{ rows=await sbSelect('late_msgs','?select=leave_id,target,sent_by_name,sent_at,promise_until,promise_note&order=sent_at.desc&limit=1000'); state._latePromiseCol=true; }
+    catch(e){ state._latePromiseCol=false; rows=await sbSelect('late_msgs','?select=leave_id,target,sent_by_name,sent_at&order=sent_at.desc&limit=1000'); }
+    (rows||[]).forEach(r=>{m[r.leave_id+'|'+r.target]={by:r.sent_by_name,at:r.sent_at,until:r.promise_until||null,note:r.promise_note||''};}); state._lateLocal=false;
+    try{ const lp=JSON.parse(localStorage.getItem(LATEMSG_LS)||'{}'); Object.keys(lp).forEach(k=>{ if(k.endsWith('|promise')&&!m[k]) m[k]=lp[k]; }); }catch(_){}
   }catch(e){
     state._lateLocal=true; try{ Object.assign(m,JSON.parse(localStorage.getItem(LATEMSG_LS)||'{}')); }catch(_){}
   }
@@ -5407,13 +5409,15 @@ function lateMsgBody(full,l,t){
 }
 function lateRows(){
   const t=lateTarget(), all=overdueLeaves().sort((a,b)=>overdueMins(b)-overdueMins(a)), M=state._lateMsgs||{};
-  const todo=[], sent=[];
-  all.forEach(l=>{ const full=(state.students||[]).find(x=>x.id===l.student_id)||{}; const rec=M[l.id+'|'+t], today=!!rec&&localDateStr(new Date(rec.at))===localDateStr(); (today?sent:todo).push({l,full,rec:today?rec:null,prev:today?null:rec,num:lateNumber(full,t)}); });
-  return {todo,sent,t};
+  const todo=[], sent=[], wait=[];
+  all.forEach(l=>{ const full=(state.students||[]).find(x=>x.id===l.student_id)||{}; const pr=M[l.id+'|promise'];
+    if(pr&&pr.until&&String(pr.until).slice(0,10)>=localDateStr()){ wait.push({l,full,pr,num:lateNumber(full,t)}); return; }
+    const rec=M[l.id+'|'+t], today=!!rec&&localDateStr(new Date(rec.at))===localDateStr(); (today?sent:todo).push({l,full,rec:today?rec:null,prev:today?null:rec,num:lateNumber(full,t),pastPromise:pr&&pr.until?pr:null}); });
+  return {todo,sent,wait,t};
 }
 function lateMsgCardHTML(){
   if(!canDo('send_messages')) return '';
-  const {todo,sent,t}=lateRows(); if(!todo.length&&!sent.length) return '';
+  const {todo,sent,wait,t}=lateRows(); if(!todo.length&&!sent.length&&!wait.length) return '';
   const M=state._lateMsgs||{}, other=t==='student'?'parent':'student';
   const ready=todo.filter(r=>r.num).length;
   const row=(r,isSent)=>{ const l=r.l, st=l.students||{}, full=r.full;
@@ -5422,11 +5426,18 @@ function lateMsgCardHTML(){
         <small class="muted">${esc(st.roll_no||full.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · ⏰ ${esc(lateText(overdueMins(l)))} late</small>
         <div style="margin-top:4px;">${r.num?`<span class="mono muted">${t==='student'?'🎓':'👪'} +${esc(phoneNum(r.num))}</span>`:`<span class="badge" style="background:var(--red-soft);color:var(--red);">No ${t==='student'?'student':'parent'} number saved</span>`}
         ${M[l.id+'|'+other]?` <span class="badge badge-paid">also sent to ${other}</span>`:''}
-        ${r.prev?` <span class="badge" style="background:var(--amber-soft,#fff4d6);color:var(--amber,#92580a);">🔁 Still not back — last messaged ${esc(fmtDateOnly(r.prev.at))}${r.prev.by?' by '+esc(r.prev.by):''}</span>`:''}
+        ${r.pastPromise?` <span class="badge" style="background:#fee2e2;color:#b91c1c;">⏳ Guardian promised ${esc(fmtDateOnly(String(r.pastPromise.until).slice(0,10)))} — not back yet</span>`:''}
+        ${r.prev?` <span class="badge" style="background:var(--amber-soft,#fff4d6);color:var(--amber,#92580a);">🔁 Still not back — last messaged ${esc(fmtDateOnly(localDateStr(new Date(r.prev.at))))}${r.prev.by?' by '+esc(r.prev.by):''}</span>`:''}
         ${isSent?` <span class="badge badge-paid">✓ Sent ${esc(fmtDuration(r.rec.at))} ago${r.rec.by?' · '+esc(r.rec.by):''}</span>`:''}</div></div>
       <div class="dues-actions">${isSent
         ?`<button class="btn btn-ghost btn-sm" onclick="lateSend('${escAttr(l.id)}')">Send again</button><button class="btn btn-ghost btn-sm" onclick="lateUndo('${escAttr(l.id)}')" title="Move back to To send">↩</button>`
-        :`<button class="btn btn-primary btn-sm" ${r.num?'':'disabled'} onclick="lateSend('${escAttr(l.id)}')">${lateChan()==='wa'?'💬':'✉'} Send</button>`}</div></div>`; };
+        :`<button class="btn btn-primary btn-sm" ${r.num?'':'disabled'} onclick="lateSend('${escAttr(l.id)}')">${lateChan()==='wa'?'💬':'✉'} Send</button>`}
+        ${isSent||!r.l?'':`<button class="btn btn-secondary btn-sm" onclick="openLateWait('${escAttr(l.id)}')" title="Guardian told me when he will return">🗓 Returns on…</button>`}</div></div>`; };
+  const waitRow=r=>{ const l=r.l, st=l.students||{}, full=r.full, d=Math.max(0,Math.round((new Date(String(r.pr.until).slice(0,10)+'T00:00:00')-new Date(localDateStr()+'T00:00:00'))/864e5));
+    return `<div class="dues-row"><div class="dues-main" onclick="openLeaveDetail('${escAttr(l.id)}')"><b>${esc(st.name||full.name||'')}</b>
+      <small class="muted">${esc(st.roll_no||full.roll_no||'')} · Room ${esc(st.room||full.room||'—')} · ⏰ ${esc(lateText(overdueMins(l)))} late</small>
+      <div style="margin-top:4px;"><span class="badge badge-paid">🗓 Guardian says back by ${esc(fmtDateOnly(String(r.pr.until).slice(0,10)))} (${d===0?'today':'in '+d+' day'+(d>1?'s':'')})</span>${r.pr.note?` <span class="muted">“${esc(r.pr.note)}”</span>`:''}${r.pr.by?` <small class="muted">· ${esc(r.pr.by)}</small>`:''}</div></div>
+      <div class="dues-actions"><button class="btn btn-ghost btn-sm" onclick="openLateWait('${escAttr(l.id)}')">Change</button><button class="btn btn-ghost btn-sm" onclick="lateWaitClear('${escAttr(l.id)}')" title="Contact again now">✕</button></div></div>`; };
   return `<div class="card" style="margin-bottom:18px;"><h3>📨 Late students — send message</h3>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px;">
       <div class="segmented"><button class="${t==='parent'?'active':''}" onclick="state.lmTarget='parent';update()">👪 Parent</button><button class="${t==='student'?'active':''}" onclick="state.lmTarget='student';update()">🎓 Student</button></div>
@@ -5437,9 +5448,38 @@ function lateMsgCardHTML(){
     <p class="muted" style="margin:0 0 8px;font-size:13px;">Tap <b>Send</b>: your phone's ${lateChan()==='wa'?'WhatsApp':'Messages app'} opens with the number and text ready. Press send there — the student then moves to <b>Sent</b>. If they are still not back the next day, they come back to <b>To send</b> automatically as a 🔁 reminder. ${lateChan()==='wa'?'The number must have WhatsApp.':'It uses the SIM of the phone you are on.'}${state._lateLocal?' <span class="text-due">(Sent-list is saved on this phone only — run migration-v52.sql to share it between staff.)</span>':''}</p>
     <h4 style="margin:6px 0;">To send (${todo.length})</h4>
     ${todo.length?`<div class="dues-list">${todo.map(r=>row(r,false)).join('')}</div>`:'<p class="empty-hint">Everyone late has been messaged. ✓</p>'}
+    ${wait.length?`<h4 style="margin:14px 0 6px;">Guardian informed — do not contact yet (${wait.length})</h4><div class="dues-list">${wait.map(waitRow).join('')}</div>`:''}
     <h4 style="margin:14px 0 6px;">Sent today (${sent.length})</h4>
     ${sent.length?`<div class="dues-list">${sent.map(r=>row(r,true)).join('')}</div>`:'<p class="empty-hint">Nothing sent yet.</p>'}
   </div>`;
+}
+function openLateWait(leaveId){
+  if(!canDo('send_messages')){ toast('You do not have permission.','error'); return; }
+  state.modal={type:'lateWait',leaveId}; update();
+}
+function lateWaitModalHTML(m){
+  const l=(state.leaves||[]).find(x=>x.id===m.leaveId); if(!l) return ''; const st=l.students||{}, cur=(state._lateMsgs||{})[l.id+'|promise'];
+  const addDays=n=>{ const d=new Date(); d.setDate(d.getDate()+n); return localDateStr(d); };
+  return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>🗓 When will ${esc(st.name||'he')} return?</h3>
+    <p class="muted" style="margin-top:0;">Guardian told you the return date. He will stay out of the “contact” list until that date passes. If he is still not back after it, he comes back to <b>To send</b>.</p>
+    <div class="form-grid">
+      <div><div class="cp-h">Quick pick</div><div class="segmented" style="flex-wrap:wrap;">${[1,2,3,5,7].map(n=>`<button type="button" onclick="document.getElementById('lw-date').value='${addDays(n)}'">${n===1?'Tomorrow':'In '+n+' days'}</button>`).join('')}</div></div>
+      <label>Return date<input id="lw-date" type="date" min="${localDateStr()}" value="${esc(cur&&cur.until?String(cur.until).slice(0,10):addDays(3))}" /></label>
+      <label>Note <span class="muted">(optional)</span><input id="lw-note" maxlength="120" placeholder="e.g. father said — family function" value="${esc(cur?cur.note||'':'')}" /></label></div>
+    <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" onclick="saveLateWait('${escAttr(l.id)}')">Save</button></div></div></div>`;
+}
+async function saveLateWait(leaveId){
+  const until=(document.getElementById('lw-date')||{}).value, note=((document.getElementById('lw-note')||{}).value||'').trim();
+  if(!until||until<localDateStr()){ toast('Pick today or a later date.','error'); return; }
+  state._lateMsgs=state._lateMsgs||{}; state._lateMsgs[leaveId+'|promise']={by:state.user.name||'',at:new Date().toISOString(),until,note};
+  closeModal(); let local=state._lateLocal||state._latePromiseCol===false;
+  if(!local){ try{ await sbUpsert('late_msgs',{leave_id:leaveId,target:'promise',promise_until:until,promise_note:note},'leave_id,target'); }catch(e){ local=true; } }
+  if(local){ lateSaveLocal(); toast('Saved on this phone only — run migration-v56.sql to share it with other staff.','error'); } else toast('Saved. Not shown for contact until '+fmtDateOnly(String(until).slice(0,10))+'.','success');
+  update();
+}
+async function lateWaitClear(leaveId){
+  delete (state._lateMsgs||{})[leaveId+'|promise']; lateSaveLocal(); update();
+  if(!state._lateLocal&&state._latePromiseCol!==false){ try{ await sbDelete('late_msgs',`?leave_id=eq.${leaveId}&target=eq.promise`); }catch(e){} }
 }
 function lateSend(leaveId){
   if(!canDo('send_messages')){ toast('You do not have permission to send messages.','error'); return; }
@@ -8262,6 +8302,7 @@ function renderModal(){
     case 'subExempt': return subExemptModalHTML(state.modal);
     case 'subPkg': return subPkgModalHTML(state.modal);
     case 'complaintForm': return complaintModalHTML(state.modal);
+    case 'lateWait': return lateWaitModalHTML(state.modal);
     case 'rejectNote': return rejectNoteModalHTML(state.modal);
     case 'lockerAssign': return lockerAssignModalHTML(state.modal);
     case 'lockerCfg': return lockerCfgModalHTML();
