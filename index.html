@@ -546,6 +546,7 @@ a{color:var(--primary);}
 .print-detail{display:grid;grid-template-columns:160px 1fr;gap:12px;border-bottom:1px solid #E2E8F0;padding:10px 0;font-size:13px;}
 .print-signatures{display:flex;justify-content:space-between;gap:16px;margin-top:55px;font-size:12px;}
 @media print{
+ body.printing-cp #app,body.printing-cp .modal-overlay,body.printing-cp .toast-wrap{display:none!important;}
  #print-area[data-print-kind="report"]{display:block;width:100%;position:static;padding:0;}
  #print-area[data-print-kind="report"] .report-paper{padding:4mm;}
  .report-table tr{break-inside:avoid;}
@@ -1734,6 +1735,7 @@ const COMPLAINT_CATS=['Discipline','Noise','Cleanliness','Property damage','Late
 async function loadComplaints(){
   try{ state.complaints=(await sbSelect('complaints','?select=*,students(roll_no,name,room,batch_id)&order=created_at.desc&limit=600'))||[]; state._complaintsOn=true; }
   catch(e){ state.complaints=[]; state._complaintsOn=false; return; }
+  state._cpPdfCol=state.complaints.length?('pdf_at' in state.complaints[0]):await sbSelect('complaints','?select=pdf_at&limit=1').then(()=>true,()=>false);
   state._cpPhotoOn=state.complaints.length?('photo_path' in state.complaints[0]):await sbSelect('complaints','?select=photo_path&limit=1').then(()=>true,()=>false);
   if(state._cpPhotoOn) void complaintPhotoCleanup();
 }
@@ -1792,21 +1794,80 @@ function renderComplaintsTab(){
   const open=all.filter(c=>c.status==='open'), warns=all.filter(c=>c.action==='warning'&&c.status==='open'), dueL=all.filter(c=>c.action==='fine'&&!c.fine_paid), dueSum=dueL.reduce((a,c)=>a+Number(c.fine_amount||0),0);
   const tile=(k,n,l,cls)=>`<div class="stat-card ${cls||''}" style="cursor:pointer;${f===k?'outline:2px solid var(--primary);':''}" onclick="state.complaintFilter='${k}';update()"><div class="stat-num">${n}</div><div class="stat-label">${l}</div></div>`;
   const match=c=>{ const st=c.students||{}; return !q||[st.name,st.roll_no,st.room,c.category,c.details].some(v=>String(v||'').toLowerCase().includes(q)); };
-  const byF={open:c=>c.status==='open',warning:c=>c.action==='warning',fine:c=>c.action==='fine'&&!c.fine_paid,resolved:c=>c.status==='resolved',all:()=>true};
+  const byF={notpdf:c=>!cpPdfAt(c),open:c=>c.status==='open',warning:c=>c.action==='warning',fine:c=>c.action==='fine'&&!c.fine_paid,resolved:c=>c.status==='resolved',all:()=>true};
   const rows=all.filter(c=>(byF[f]||byF.all)(c)&&match(c)).slice(0,300);
   const card=c=>{ const st=c.students||{}, rep=per[c.student_id]>=3, d=new Date(c.created_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
     const act=c.action==='warning'?'<span class="badge" style="background:#fffbeb;color:#b45309;">⚠ Warning</span>':c.action==='fine'?`<span class="badge" style="background:${c.fine_paid?'#ecfdf5':'#fef2f2'};color:${c.fine_paid?'#047857':'#b91c1c'};">₹ Fine ${fmtMoney(c.fine_amount)} · ${c.fine_paid?'collected':'due'}</span>`:'<span class="badge" style="background:#f1f5f9;color:#475569;">Noted</span>';
-    return `<div class="card" style="margin-bottom:10px;${c.status==='resolved'?'opacity:.72;':''}">
+    const sel=!!(state.cpSel&&state.cpSel[c.id]), pa=cpPdfAt(c);
+    return `<div class="card" style="margin-bottom:10px;${c.status==='resolved'?'opacity:.72;':''}${sel?'outline:2px solid var(--primary);':''}">
       <div style="display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;align-items:flex-start;">
-        <div style="cursor:pointer;" onclick="openStudentProfile('${escAttr(st.roll_no||'')}')"><b>${esc(st.name||'Student')}</b> <span class="mono muted">${esc(st.roll_no||'')}</span>${st.room?` <span class="muted">· Room ${esc(st.room)}</span>`:''}${rep?` <span class="badge" style="background:#fee2e2;color:#b91c1c;">Repeat · ${per[c.student_id]}</span>`:''}</div>
-        <div>${act} ${c.status==='resolved'?'<span class="badge" style="background:#eef2ff;color:#4338ca;">✓ Resolved</span>':''}</div></div>
+        ${canEdit?`<label style="display:flex;align-items:center;gap:6px;margin:0;"><input type="checkbox" ${sel?'checked':''} onchange="cpToggleSel('${escAttr(c.id)}',this.checked)" style="width:20px;height:20px;" /></label>`:''}
+        <div style="cursor:pointer;flex:1;min-width:140px;" onclick="openStudentProfile('${escAttr(st.roll_no||'')}')"><b>${esc(st.name||'Student')}</b> <span class="mono muted">${esc(st.roll_no||'')}</span>${st.room?` <span class="muted">· Room ${esc(st.room)}</span>`:''}${rep?` <span class="badge" style="background:#fee2e2;color:#b91c1c;">Repeat · ${per[c.student_id]}</span>`:''}</div>
+        <div>${pa?`<span class="badge" style="background:#eef2ff;color:#4338ca;" title="Already in a downloaded PDF">📄 In PDF ${esc(fmtShortDate(String(pa).slice(0,10)))}</span> `:''}${act} ${c.status==='resolved'?'<span class="badge" style="background:#eef2ff;color:#4338ca;">✓ Resolved</span>':''}</div></div>
       <div style="margin:6px 0 2px;"><span class="chip">${esc(c.category)}</span> <span class="muted" style="font-size:12.5px;">${d} · by ${esc(c.created_by_name||'staff')}</span></div>
       <div style="font-size:14px;white-space:pre-wrap;">${esc(c.details)}</div>${c.photo_path&&cpPhotoLeftDays(c)>0?`<button class="btn btn-secondary btn-sm" style="margin-top:6px;" onclick="viewComplaintPhoto('${escAttr(c.id)}')">📷 View photo <span class="muted">· ${cpPhotoLeftDays(c)}d left</span></button>`:''}${c.resolution_note?`<div class="muted" style="font-size:12.5px;margin-top:4px;">Outcome: ${esc(c.resolution_note)}${c.resolved_by_name?' — '+esc(c.resolved_by_name):''}</div>`:''}
       ${canEdit?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"><button class="btn btn-secondary btn-sm" onclick="openComplaint('${escAttr(c.id)}')">✎ Edit / action</button>${c.action==='fine'&&!c.fine_paid?`<button class="btn btn-secondary btn-sm" onclick="complaintFinePaid('${escAttr(c.id)}')">₹ Fine collected</button>`:''}${c.status==='open'?`<button class="btn btn-secondary btn-sm" onclick="complaintResolve('${escAttr(c.id)}')">✓ Resolve</button>`:`<button class="btn btn-ghost btn-sm" onclick="complaintReopen('${escAttr(c.id)}')">Reopen</button>`}${state.user.role==='admin'?`<button class="btn btn-ghost btn-sm" style="color:var(--red);" onclick="complaintDelete('${escAttr(c.id)}')">Delete</button>`:''}</div>`:''}</div>`; };
   return `<div class="toolbar"><input class="search-input" type="search" placeholder="Search student, roll, room, category or text…" value="${esc(state.complaintSearch||'')}" oninput="state.complaintSearch=this.value;update()" />
     <div class="toolbar-actions">${canEdit?`<button class="btn btn-primary" onclick="openComplaint(null)">+ New complaint</button>`:''}</div></div>
-    <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">${tile('open',open.length,'Open',open.length?'stat-due':'')}${tile('warning',warns.length,'Warnings (open)')}${tile('fine',dueL.length,'Fines due · '+fmtMoney(dueSum),dueL.length?'stat-due':'')}${tile('resolved',all.length-open.length,'Resolved')}${tile('all',all.length,'All')}</div>
+    <div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">${tile('open',open.length,'Open',open.length?'stat-due':'')}${tile('warning',warns.length,'Warnings (open)')}${tile('fine',dueL.length,'Fines due · '+fmtMoney(dueSum),dueL.length?'stat-due':'')}${tile('resolved',all.length-open.length,'Resolved')}${tile('notpdf',all.filter(c=>!cpPdfAt(c)).length,'Not in PDF yet')}${tile('all',all.length,'All')}</div>
+    ${canEdit?cpPdfBarHTML(rows):''}
     ${rows.length?rows.map(card).join(''):`<div class="card"><p class="empty-hint" style="margin:0;">No complaints here.${canEdit&&f==='open'&&!q?' Tap “+ New complaint” to record one.':''}</p></div>`}${rows.length>=300?'<p class="muted">Showing the first 300 — narrow the search.</p>':''}`;
+}
+/* ===== Complaint PDF: pick complaints → one PDF (roll, name, complaint, photo) → tick them as downloaded ===== */
+const CP_PDF_LS='hostel_cp_pdf';
+function cpPdfLocal(){ try{ return JSON.parse(localStorage.getItem(CP_PDF_LS)||'{}'); }catch(e){ return {}; } }
+function cpPdfAt(c){ return c.pdf_at||(state._cpPdfCol===false?cpPdfLocal()[c.id]:null)||null; }
+function cpToggleSel(id,on){ state.cpSel=state.cpSel||{}; if(on) state.cpSel[id]=true; else delete state.cpSel[id]; update(); }
+function cpSelIds(){ const m=state.cpSel||{}, ok=new Set((state.complaints||[]).map(c=>c.id)); return Object.keys(m).filter(k=>m[k]&&ok.has(k)); }
+function cpSelectShown(){ state.cpSel=state.cpSel||{}; (window._cpRowsShown||[]).forEach(c=>{ if(!cpPdfAt(c)) state.cpSel[c.id]=true; }); update(); }
+function cpPdfBarHTML(rows){
+  window._cpRowsShown=rows; const n=cpSelIds().length, pend=state.cpPending||[];
+  return `<div class="card" style="margin-bottom:10px;padding:10px 12px;">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+      <button class="btn btn-secondary btn-sm" onclick="cpSelectShown()">☑ Select all not yet in PDF</button>
+      <button class="btn btn-ghost btn-sm" ${n?'':'disabled'} onclick="state.cpSel={};update()">Clear</button>
+      <button class="btn btn-primary btn-sm" ${n?'':'disabled'} onclick="cpMakePdf()">📄 Download PDF (${n})</button></div>
+    ${pend.length?`<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#eef2ff;color:#312e81;"><b>PDF prepared for ${pend.length} complaint${pend.length>1?'s':''}.</b> Did you save it?
+      <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;"><button class="btn btn-primary btn-sm" onclick="cpMarkPdf()">✓ Yes — mark as downloaded</button><button class="btn btn-ghost btn-sm" onclick="state.cpPending=null;update()">No, not yet</button><button class="btn btn-ghost btn-sm" onclick="cpMakePdf(true)">Open again</button></div></div>`:''}
+    <p class="muted" style="margin:6px 0 0;font-size:12px;">Tick complaints (or use the button) → <b>Download PDF</b> → choose <b>Save as PDF</b> in the print window. Saved complaints get a 📄 tag and drop out of “Not in PDF yet”.</p></div>`;
+}
+async function cpPhotoDataUrl(c){
+  if(!c.photo_path||cpPhotoLeftDays(c)<=0) return null;
+  try{ const url=await sbSignedUrl('complaint-photos',c.photo_path,300); const b=await (await fetch(url)).blob();
+    return await new Promise((res,rej)=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.onerror=rej; r.readAsDataURL(b); }); }catch(e){ return 'ERR'; }
+}
+async function cpMakePdf(again){
+  const ids=again?(state.cpPending||[]):cpSelIds(); if(!ids.length){ toast('Tick at least one complaint.','error'); return; }
+  const list=(state.complaints||[]).filter(c=>ids.includes(c.id)); toast('Preparing PDF…','success');
+  const photos={}; await Promise.all(list.map(async c=>{ photos[c.id]=await cpPhotoDataUrl(c); }));
+  const by={}; list.forEach(c=>{ (by[c.student_id]=by[c.student_id]||[]).push(c); });
+  const groups=Object.values(by).map(g=>g.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at))).sort((a,b)=>String((a[0].students||{}).roll_no||'').localeCompare(String((b[0].students||{}).roll_no||''),undefined,{numeric:true}));
+  const D=d=>new Date(d).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  const body=groups.map(g=>{ const st=g[0].students||{};
+    return `<div class="cpp-student"><div class="cpp-head"><b>${esc(st.name||'Student')}</b> &nbsp; Roll: <b>${esc(st.roll_no||'')}</b>${st.room?` &nbsp; Room: ${esc(st.room)}`:''} &nbsp; <span style="float:right;">${g.length} complaint${g.length>1?'s':''}</span></div>
+      ${g.map(c=>`<div class="cpp-item"><div class="cpp-meta"><b>${esc(c.category)}</b> · ${D(c.created_at)} · by ${esc(c.created_by_name||'staff')}${c.action==='warning'?' · <b>WARNING</b>':c.action==='fine'?` · <b>FINE ${esc(fmtMoney(c.fine_amount))}</b> (${c.fine_paid?'collected':'due'})`:''}${c.status==='resolved'?' · Resolved':''}</div>
+        <div class="cpp-text">${esc(c.details)}</div>
+        ${photos[c.id]&&photos[c.id]!=='ERR'?`<img class="cpp-img" src="${photos[c.id]}" />`:(c.photo_path?`<div class="cpp-nophoto">(Photo ${photos[c.id]==='ERR'?'could not be loaded':'was deleted after 7 days'})</div>`:'')}</div>`).join('')}</div>`; }).join('');
+  const html=`<div class="report-paper"><div class="report-paper-header"><h2>विद्या ग्राम छात्रावास</h2><p>${esc(hostelIdCardAddress())}</p></div>
+    <h3>Complaint report</h3><p class="report-meta">Generated: ${esc(fmtTime(new Date().toISOString()))} · ${list.length} complaint${list.length>1?'s':''} · ${groups.length} student${groups.length>1?'s':''}</p>${body}</div>
+    <style>.cpp-student{margin:0 0 12px;}.cpp-head{background:#eef2f7;padding:6px 8px;border-radius:4px;font-size:13px;margin-bottom:4px;break-after:avoid;}.cpp-item{padding:6px 8px;border-bottom:1px solid #ddd;break-inside:avoid;font-size:12.5px;}.cpp-meta{color:#444;margin-bottom:2px;}.cpp-text{white-space:pre-wrap;}.cpp-img{display:block;max-width:100%;max-height:70mm;margin-top:6px;border:1px solid #ccc;border-radius:4px;}.cpp-nophoto{color:#888;font-style:italic;margin-top:4px;}</style>`;
+  state.cpPending=ids; const oldT=document.title; document.title='Complaints-'+localDateStr();
+  const area=document.getElementById('print-area'); area.setAttribute('data-print-kind','report'); area.innerHTML=html;
+  const imgs=[...area.querySelectorAll('img')]; await Promise.all(imgs.map(i=>i.complete?1:new Promise(r=>{i.onload=i.onerror=r;setTimeout(r,3000);})));
+  update(); document.body.classList.add('printing-cp'); setTimeout(()=>{ window.print(); setTimeout(()=>{ document.title=oldT; document.body.classList.remove('printing-cp'); },1500); },200);
+}
+async function cpMarkPdf(){
+  const ids=state.cpPending||[]; if(!ids.length) return; const now=new Date().toISOString();
+  try{
+    if(state._cpPdfCol===false) throw new Error('local');
+    const r=await sbUpdate('complaints',`?id=in.(${ids.map(encodeURIComponent).join(',')})`,{pdf_at:now,pdf_by:state.user.name||''});
+    if(!r||!r.length) throw new Error('blocked');
+    (state.complaints||[]).forEach(c=>{ if(ids.includes(c.id)){ c.pdf_at=now; c.pdf_by=state.user.name||''; } });
+  }catch(e){
+    state._cpPdfCol=false; const m=cpPdfLocal(); ids.forEach(i=>{ m[i]=now; }); try{ localStorage.setItem(CP_PDF_LS,JSON.stringify(m)); }catch(_){}
+    toast('Saved on this phone only — run migration-v55.sql to share it with other staff.','error');
+  }
+  state.cpPending=null; ids.forEach(i=>{ if(state.cpSel) delete state.cpSel[i]; }); toast('Marked as downloaded ✓','success'); update();
 }
 function openComplaint(id){
   if(!(state.user.role==='admin'||canDo('edit_student'))){ toast('You do not have permission.','error'); return; }
