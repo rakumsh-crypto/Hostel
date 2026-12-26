@@ -1820,7 +1820,8 @@ function complaintModalHTML(m){
     :`<div class="cp-photo off"><span style="font-size:26px;">📷</span><b>Photo needs one database step</b><small>Run migration-v53.sql in Supabase, then refresh this page.</small></div>`;
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>${c?'Edit complaint':'New complaint'}</h3>
     <div class="form-grid">
-    ${c?`<div><b>${esc(st.name||'')}</b> <span class="mono muted">${esc(st.roll_no||'')}</span></div>`:`<label>Student<input id="cp-student" list="cp-list" placeholder="Type roll number or name" autocomplete="off" /><datalist id="cp-list">${(state.students||[]).filter(x=>!x.archived).map(x=>`<option value="${escAttr(x.roll_no)}">${esc(x.name)}${x.room?' · Room '+esc(x.room):''}</option>`).join('')}</datalist></label>`}
+    ${c?`<div><b>${esc(st.name||'')}</b> <span class="mono muted">${esc(st.roll_no||'')}</span></div>`:`<label>Student<input id="cp-student" list="cp-list" oninput="cpShowPrev()" onchange="cpShowPrev()" placeholder="Type roll number or name" autocomplete="off" /><datalist id="cp-list">${(state.students||[]).filter(x=>!x.archived).map(x=>`<option value="${escAttr(x.roll_no)}">${esc(x.name)}${x.room?' · Room '+esc(x.room):''}</option>`).join('')}</datalist></label>`}
+    <div id="cp-hist">${c?cpHistoryHTML(c.student_id,c.id):''}</div>
     <label>Type<select id="cp-cat">${COMPLAINT_CATS.map(k=>`<option ${c&&c.category===k?'selected':''}>${esc(k)}</option>`).join('')}</select></label>
     <label>What happened?<textarea id="cp-details" rows="4" maxlength="1000" placeholder="Write the complaint…">${esc(c?c.details:'')}</textarea></label>
     <div><div class="cp-h">Action</div>
@@ -1829,6 +1830,25 @@ function complaintModalHTML(m){
     <div><div class="cp-h">Photo</div>${photo}</div>
     </div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="cp-save" onclick="saveComplaint()">Save</button></div></div></div>`;
+}
+function cpFindStudent(v){
+  v=String(v||'').trim().toLowerCase(); if(!v) return null; const L=(state.students||[]);
+  return L.find(x=>String(x.roll_no).toLowerCase()===v)||(L.filter(x=>String(x.name).toLowerCase()===v).length===1?L.find(x=>String(x.name).toLowerCase()===v):null);
+}
+function cpHistoryHTML(studentId,excludeId){
+  const list=(state.complaints||[]).filter(x=>x.student_id===studentId&&x.id!==excludeId); if(!list.length) return '';
+  const fmt=d=>new Date(d).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'});
+  const total=list.length+(excludeId?1:0);
+  return `<div style="border:1.5px solid #fed7aa;background:#fff7ed;border-radius:10px;padding:10px 12px;color:#7c2d12;">
+    <b>⚠ ${list.length} earlier complaint${list.length>1?'s':''} on this student</b>${total>=3?' <span class="badge" style="background:#fee2e2;color:#b91c1c;">Repeat</span>':''}
+    <div style="max-height:170px;overflow:auto;margin-top:6px;">${list.map(x=>`<div style="padding:6px 0;border-top:1px solid #fed7aa;font-size:13px;text-transform:none;letter-spacing:0;">
+      <b>${fmt(x.created_at)}</b> · ${esc(x.category)} ${x.action==='warning'?'· ⚠ Warning':x.action==='fine'?`· ₹ Fine ${fmtMoney(x.fine_amount)} ${x.fine_paid?'(collected)':'(due)'}`:''} ${x.status==='resolved'?'· ✓ Resolved':'· Open'}
+      <div style="color:#431407;white-space:pre-wrap;">${esc(String(x.details||'').slice(0,160))}${String(x.details||'').length>160?'…':''}</div>
+      <small class="muted">by ${esc(x.created_by_name||'staff')}</small></div>`).join('')}</div></div>`;
+}
+function cpShowPrev(){
+  const el=document.getElementById('cp-hist'); if(!el) return; const st=cpFindStudent((document.getElementById('cp-student')||{}).value);
+  el.innerHTML=st?cpHistoryHTML(st.id,null):'';
 }
 function complaintSetAct(k){ state._cpAct=k; document.querySelectorAll('#cp-act button').forEach(b=>b.classList.toggle('active',b.dataset.v===k)); const f=document.getElementById('cp-fine'); if(f) f.style.display=k==='fine'?'':'none'; }
 async function saveComplaint(){
