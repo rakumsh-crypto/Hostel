@@ -375,6 +375,7 @@ a{color:var(--primary);}
 .cp-photo{display:flex;flex-direction:column;align-items:center;gap:2px;text-align:center;padding:14px 10px;border:2px dashed var(--border);border-radius:12px;cursor:pointer;background:var(--input-bg);text-transform:none;letter-spacing:0;color:var(--ink);font-size:14px;}
 .cp-photo span,.cp-photo b,.cp-photo small{display:block;}
 .cp-photo small{color:var(--ink-soft);font-size:12px;font-weight:400;}
+.cp-photo2{display:flex;gap:8px;}.cp-photo2 .btn{flex:1;justify-content:center;}
 .cp-photo.off{cursor:default;opacity:.8;}
 #cp-prev{margin-top:8px;}
 .form-grid{display:grid; gap:14px; margin-bottom:6px;}
@@ -634,7 +635,6 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
-
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -1765,7 +1765,7 @@ function cpPickPhoto(inp){
     state._cpBlob=b; state._cpRemove=false; if(state._cpUrl) URL.revokeObjectURL(state._cpUrl); state._cpUrl=URL.createObjectURL(b); cpPreview();
   }).catch(e=>{ toast(e.message,'error'); state._cpBlob=null; cpPreview(); inp.value=''; });
 }
-function cpRemovePhoto(){ state._cpBlob=null; state._cpRemove=true; const i=document.getElementById('cp-file'); if(i) i.value=''; cpPreview(); }
+function cpRemovePhoto(){ state._cpBlob=null; state._cpRemove=true; ['cp-file','cp-cam'].forEach(k=>{const i=document.getElementById(k); if(i) i.value='';}); cpPreview(); }
 function cpPreview(){
   const pv=document.getElementById('cp-prev'); if(!pv) return; const c=state.modal&&state.modal.id?(state.complaints||[]).find(x=>x.id===state.modal.id):null;
   const had=c&&c.photo_path&&cpPhotoLeftDays(c)>0&&!state._cpRemove;
@@ -1815,7 +1815,9 @@ function complaintModalHTML(m){
   const c=m.id?(state.complaints||[]).find(x=>x.id===m.id):null, st=c&&c.students||{};
   const act=c?c.action:'none';
   const photo=state._cpPhotoOn
-    ?`<div class="cp-photo" onclick="document.getElementById('cp-file').click()"><span style="font-size:26px;">📷</span><b>Add / take a photo</b><small>Optional · shrunk automatically · deleted after ${CP_PHOTO_DAYS} days</small></div>
+    ?`<div class="cp-photo2"><button type="button" class="btn btn-secondary" onclick="document.getElementById('cp-cam').click()">📷 Take photo</button><button type="button" class="btn btn-secondary" onclick="document.getElementById('cp-file').click()">🖼 Upload</button></div>
+      <small class="muted">Optional · shrunk automatically · deleted after ${CP_PHOTO_DAYS} days</small>
+      <input id="cp-cam" type="file" accept="image/*" capture="environment" onchange="cpPickPhoto(this)" style="display:none;" />
       <input id="cp-file" type="file" accept="image/*" onchange="cpPickPhoto(this)" style="display:none;" /><div id="cp-prev"></div>`
     :`<div class="cp-photo off"><span style="font-size:26px;">📷</span><b>Photo needs one database step</b><small>Run migration-v53.sql in Supabase, then refresh this page.</small></div>`;
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal"><h3>${c?'Edit complaint':'New complaint'}</h3>
