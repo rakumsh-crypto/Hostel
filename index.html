@@ -635,6 +635,7 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
+
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -1982,6 +1983,7 @@ function feeUiSync(src){
   const g=id=>document.getElementById(id), num=id=>Number(g(id)?.value)||0; if(!g('f-feemode')) return;
   const mo=g('f-feemode').value==='monthly', batch=state.batches.find(b=>b.id===g('f-batch')?.value);
   const n=(mo&&batch&&!batch.sub_enabled)?batchMonths(batch).length:0, useTotal=mo&&n>=1;
+  const ssw=g('f-substart-wrap'); if(ssw) ssw.style.display=(mo&&batch&&batch.sub_enabled)?'':'none';
   const lab=g('f-fee-label'); if(lab) lab.style.display=useTotal?'none':'';
   const t=g('f-fee-label-t'); if(t) t.textContent=mo?'Fee per month (₹)':'Fee amount (₹)';
   const w=g('f-ctotal-wrap'); if(w) w.style.display=useTotal?'':'none';
@@ -3046,7 +3048,7 @@ function clearPayMonths(){ confirmAction('Remove the month tags from this paymen
 function payHistoryHTML(s){
   if(state.user.role!=='admin'||!state._monthPay) return '';
   const rows=(state._monthPay[s.id]||[]).slice().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)); if(!rows.length) return '';
-  const lab=k=>k==='admission'?'Admission':k==='material'?'Material':(batchMonths(state.batches.find(b=>b.id===s.batch_id)).find(x=>x.key===k)||{label:k}).label;
+  const lab=k=>k==='admission'?'Admission':k==='material'?'Material':(batchMonths(effBatch(s,state.batches.find(b=>b.id===s.batch_id))).find(x=>x.key===k)||{label:k}).label;
   return `<details class="fold"><summary><b>Payments &amp; months</b> <span class="muted">(${rows.length})</span></summary>
     ${rows.map(r=>`<div style="display:flex;gap:8px;justify-content:space-between;align-items:center;padding:7px 0;border-top:1px solid var(--border);font-size:13px;"><div><b>${fmtMoney(r.amount)}</b> <span class="muted">${esc(fmtTime(r.created_at))}</span><br><span class="muted">${r.month_alloc?Object.entries(r.month_alloc).map(([k,v])=>esc(lab(k))+' '+fmtMoney(v)).join(' · '):'not tagged — applied automatically'}</span></div><button class="icon-btn" onclick="openPayMonths('${escAttr(r.id)}','${escAttr(s.roll_no)}')">✏️ Months</button></div>`).join('')}
   </details>`;
@@ -3402,7 +3404,8 @@ function batchEditorHTML(m){
     <div class="form-grid"><label>Description <span class="muted">(optional)</span><textarea id="batch-description" rows="2" maxlength="2000">${esc(e?.description||'')}</textarea></label></div>
     ${sec(3,'Schedule')}
     <div class="form-grid be-3">
-      <label>${sub?'Billing starts on':'Starts on'}<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
+      <label class="be-fixed" style="${sub?'display:none;':''}">Starts on<input id="batch-start" type="date" onchange="batchFeeCalc()" value="${esc(e?.starts_on||'')}" /></label>
+      <label class="be-subonly" style="${sub?'':'display:none;'}">Subscription ends on day <span class="muted">(1–28, every month)</span><input id="batch-subday" type="number" min="1" max="28" value="${e?.sub_due_day??10}" /><small class="muted" style="text-transform:none;letter-spacing:0;">A month counts as due after this day. Each student's own enroll date is asked in the student form.</small></label>
       <label class="be-fixed" style="${sub?'display:none;':''}">Number of months <span class="muted">(for the course total)</span><input id="batch-months" type="number" min="1" max="36" value="${n}" oninput="batchMonthsInput()" placeholder="e.g. 4" /></label>
       <label class="be-fixed" style="${sub?'display:none;':''}">Ends on <span class="muted">(optional)</span><input id="batch-end" type="date" onchange="batchFeeCalc()" value="${esc(e?.ends_on||'')}" /></label>
     </div>
@@ -3417,7 +3420,6 @@ function batchEditorHTML(m){
     <div class="form-grid be-fixed" style="${sub?'display:none;':''}"><label>One-time (pay-in-full) fee (₹) <span class="muted">— only for students who pay everything once</span><input id="batch-onetime" type="number" min="0" value="${e?.onetime_fee_amount??0}" /></label></div>
     <div class="be-subonly" style="${sub?'':'display:none;'}">
       ${sec(5,'Gate rules','After the due day each month, an unpaid student is…')}
-      <div class="form-grid" style="margin:0 0 4px;"><label>Due day of every month <span class="muted">(1–28)</span><input id="batch-subday" type="number" min="1" max="28" value="${e?.sub_due_day??10}" /></label></div>
       <div class="be-rules">
         ${rule('batch-sub-out',e?e.sub_block_out!==false:true,'Rejected when going OUT','The gatekeeper cannot mark them out')}
         ${rule('batch-sub-in',e?!!e.sub_block_in:true,'Rejected when coming IN','A student outside cannot return — use "Allow for days" for exceptions')}
@@ -3485,7 +3487,7 @@ function batchFeeCalc(){
   const n=_bfMonths(), m=_bf('batch-monthly'), a=_bf('batch-adm'), t=_bf('batch-mat');
   const el=document.getElementById('batch-fee-sum'), tot=document.getElementById('batch-total');
   if(!el) return;
-  if(sub){ el.innerHTML=`Students pay <b>${fmtMoney(m)}</b> every month${(a||t)?`, plus one-time admission ${fmtMoney(a)} and material ${fmtMoney(t)}`:''}. No course length or total.`; return; }
+  if(sub){ el.innerHTML=`Students pay <b>${fmtMoney(m)}</b> every month${(a||t)?`, plus one-time admission ${fmtMoney(a)} and material ${fmtMoney(t)}`:''}. Billing starts from each student's enroll date.`; return; }
   if(!document.getElementById('batch-start')?.value){ el.textContent='Set the start date to see the course total.'; return; }
   const total=m*n+a+t; el.innerHTML=`${n} month${n===1?'':'s'} × ${fmtMoney(m)} + ${fmtMoney(a)} + ${fmtMoney(t)} = <b>${fmtMoney(total)}</b>`;
   if(tot&&document.activeElement!==tot) tot.value=total||'';
@@ -3514,7 +3516,6 @@ async function saveBatch(){
   const admission_fee=_bf('batch-adm'), material_fee=_bf('batch-mat');
   if(admission_fee<0||material_fee<0){toast('Fees cannot be negative.','error');return;}
   const cmv=parseInt(document.getElementById('batch-months')?.value,10); const subOn=!!document.getElementById('batch-sub')?.checked, subDay=Math.min(28,Math.max(1,parseInt(document.getElementById('batch-subday')?.value,10)||10));
-  if(subOn&&!document.getElementById('batch-start')?.value){ toast('A subscription batch needs a start date.','error'); return; }
   const subFields={sub_enabled:subOn,sub_due_day:subDay,sub_block_out:!!document.getElementById('batch-sub-out')?.checked,sub_block_in:!!document.getElementById('batch-sub-in')?.checked,sub_block_leave:!!document.getElementById('batch-sub-leave')?.checked};
   const withFees=Object.assign({},details,subFields,{course_months:(!subOn&&cmv>0)?cmv:null,admission_fee,material_fee,advance_last_month:!subOn&&!!document.getElementById('batch-adv')?.checked});
   const doSave=d=>state.modal.editBatchId?sbUpdate('batches',`?id=eq.${encodeURIComponent(state.modal.editBatchId)}`,d):sbInsert('batches',d);
@@ -3901,6 +3902,7 @@ function studentFormModalHTML(existing, contacts){
       </div>
       <div id="f-ctotal-wrap" style="display:none;margin:2px 0 8px;"><div class="form-grid"><label>Total he/she pays for the whole course (₹)<input id="f-ctotal" type="number" min="0" oninput="feeUiSync('total')" /></label></div>
         <div id="f-fee-explain" class="muted" style="font-size:12.5px;margin-top:4px;"></div></div>
+      <div id="f-substart-wrap" style="display:none;margin:2px 0 8px;"><div class="form-grid">${subColOn()||!state.students.length?`<label>Enrolled on <span class="muted">(subscription is billed from this month)</span><input id="f-substart" type="date" value="${esc(s.sub_start||(existing?(primaryBatch?.starts_on||''):localDateStr()))}" /></label>`:`<div class="text-due" style="font-size:13px;">Run migration-v54.sql to set each student's enroll date. Until then the batch start date is used.</div>`}</div></div>
       ${feeReqPanelHTML(existing?s:null,readmit)}
       ${state._feeCols===true?`<div id="f-extra-wrap" style="display:${s.fee_mode==='monthly'?'':'none'};">
         <div class="form-grid two-col" id="f-admmat" style="display:none;">
@@ -3982,6 +3984,8 @@ async function submitStudentForm(){
   const payload = { name, room, gender, batch_id:batchId, father_name:father, mother_name:mother,
     addr_village_town:addrVillage, addr_po:addrPo, addr_ps:addrPs, addr_district:addrDistrict, addr_state:addrState, addr_pin:addrPin,
     contacts, fee_mode:feeMode, fee_total:feeTotal };
+  { const ss=document.getElementById('f-substart'), bb=state.batches.find(b=>b.id===batchId);
+    if(ss&&bb&&bb.sub_enabled&&feeMode==='monthly'){ if(!ss.value){ toast('Enter the date this student enrolled.','error'); return; } payload.sub_start=ss.value; } }
   if(lockerTouched&&(lockerCode||(state.modal.existing&&state.modal.existing.locker_code))) payload.locker_code=lockerCode;
   if(state._feeCols===true && document.getElementById('f-adm')){
     const mo=feeMode==='monthly';
@@ -7109,6 +7113,9 @@ function monthlyStatusFor(studentId){
 }
 /* ============ MONTH LEDGER (monthly students): months come from the batch start/end dates ============ */
 const MONTH_GRACE_DAYS=10;   // a month counts as OVERDUE this many days after it starts
+function subColOn(){ return !!(state.students&&state.students.length&&('sub_start' in state.students[0])); }
+// a subscription student is billed from HIS OWN enroll date (falls back to the batch start for older records)
+function effBatch(s,b){ return (b&&b.sub_enabled&&s&&s.sub_start)?Object.assign({},b,{starts_on:s.sub_start}):b; }
 function batchMonths(b){
   if(!b||!b.starts_on) return [];
   const st=new Date(b.starts_on+'T00:00:00'); const cm=parseInt(b.course_months,10); const today=new Date();
@@ -7141,7 +7148,7 @@ async function loadMonthPay(){
 /* ===== Monthly-subscription batches: is this student allowed? (mirrors sub_calc() in migration-v45) ===== */
 function subStatus(s){
   try{
-    const b=state.batches.find(x=>x.id===s.batch_id);
+    const b0=state.batches.find(x=>x.id===s.batch_id), b=effBatch(s,b0);
     if(!b||!b.sub_enabled||s.fee_mode!=='monthly'||s.archived||!b.starts_on) return {enforced:false};
     const n=b.sub_enabled?100000:Math.max(1,Math.min(36,batchMonths(b).length)), st=new Date(b.starts_on+'T00:00:00'), t=new Date();
     let el=(t.getFullYear()*12+t.getMonth())-(st.getFullYear()*12+st.getMonth())+1;
@@ -7211,7 +7218,7 @@ function feeBalance(s){ const lg=monthLedger(s); return lg?lg.courseLeft:Math.ma
 function monthLedger(s){
   if(!s||s.fee_mode!=='monthly') return null;   // works even before / without the payment-tag data, so the numbers never flip while loading
   const fee=Number(s.fee_total)||0; if(fee<=0) return null;
-  const batch=(state.batches||[]).find(b=>b.id===s.batch_id); const months=batchMonths(batch); if(!months.length) return null;
+  const batch=(state.batches||[]).find(b=>b.id===s.batch_id); const months=batchMonths(effBatch(s,batch)); if(!months.length) return null;
   // Total paid ALWAYS comes from the student's own fee_paid (same number every screen uses).
   // Payment tags (which month) only decide WHERE that money goes; untagged money fills admission → material → oldest months.
   const explicit={}; let tagged=0;
