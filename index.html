@@ -516,34 +516,33 @@ a{color:var(--primary);}
   .id-card-sheet{grid-template-columns:1fr;}
 }
 
-/* ===== Portrait lanyard I-card (54 x 86 mm). Green = full-fee student, orange = monthly student ===== */
+/* ===== Portrait lanyard I-card, ONE SIDE ONLY, 2 x 3.5 inch (50.8 x 88.9 mm). Green = full-fee, orange = monthly ===== */
 .idp-sheet{display:contents;}
-.idp-face{width:54mm;min-width:54mm;height:86mm;box-sizing:border-box;border:.3mm solid #0F172A;border-radius:3mm;overflow:hidden;background:#fff;color:#111827;font-family:var(--font-body);position:relative;display:flex;flex-direction:column;--c:#0E6B43;--cl:#E6F5EC;--cd:#08492E;}
+.idp-face{width:50.8mm;min-width:50.8mm;height:88.9mm;box-sizing:border-box;border:.3mm solid #0F172A;border-radius:3mm;overflow:hidden;background:#fff;color:#111827;font-family:var(--font-body);position:relative;display:flex;flex-direction:column;--c:#0E6B43;--cl:#E6F5EC;--cd:#08492E;}
 .idp-face.idp-month{--c:#C2410C;--cl:#FFF0E3;--cd:#8A2C06;}
-.idp-top{background:var(--c);color:#fff;display:flex;align-items:center;gap:1.5mm;padding:1.6mm 1.6mm;height:10.4mm;box-sizing:border-box;border-bottom:.8mm solid var(--cd);flex:none;}
-.idp-ph{font-weight:800;white-space:nowrap;}
-.idp-foot.idp-bar{height:2.6mm;padding:0;background:var(--c);border-top:none;}
-.idp-logo{width:7.6mm;height:7.6mm;border-radius:50%;background:#fff;color:var(--c);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:8px;font-weight:800;flex:none;}
+.idp-top{background:var(--c);color:#fff;display:flex;align-items:center;gap:1.6mm;padding:1.4mm 1.8mm;box-sizing:border-box;border-bottom:.8mm solid var(--cd);flex:none;}
+.idp-logo{width:8mm;height:8mm;border-radius:50%;background:#fff;color:var(--c);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:8px;font-weight:800;flex:none;}
 .idp-logo img{width:100%;height:100%;object-fit:contain;}
+.idp-hb{min-width:0;flex:1;}
 .idp-title{font-size:3.5mm;font-weight:800;line-height:1.1;}
-.idp-sub{font-size:1.75mm;opacity:.95;line-height:1.15;margin-top:.4mm;white-space:nowrap;}
-.idp-body{flex:1;display:flex;flex-direction:column;align-items:center;padding:1.4mm 2mm 0;min-height:0;}
-.idp-photo{width:18mm;height:22mm;border-radius:1.4mm;border:.7mm solid var(--c);background:#E8EEF8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;font-size:8mm;color:#24324A;flex:none;}
+.idp-sub{font-size:1.85mm;opacity:.95;line-height:1.2;margin-top:.3mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.idp-ph{font-size:2.9mm;font-weight:800;opacity:1;letter-spacing:.02em;margin-top:.5mm;}
+.idp-body{flex:1;display:flex;flex-direction:column;padding:1.5mm 2mm 0;min-height:0;}
+.idp-row1{display:flex;gap:2mm;align-items:flex-start;flex:none;}
+.idp-photo{width:18mm;height:22mm;border-radius:1.4mm;border:.7mm solid var(--c);background:#E8EEF8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;font-size:7mm;color:#24324A;flex:none;}
 .idp-photo img{width:100%;height:100%;object-fit:cover;display:block;}
-.idp-name{font-size:3.9mm;font-weight:800;line-height:1.1;text-align:center;margin-top:1mm;max-height:8.6mm;overflow:hidden;word-break:break-word;flex:none;}
-.idp-roll{margin-top:1mm;background:var(--c);color:#fff;font-weight:800;font-size:4mm;letter-spacing:.04em;border-radius:1.2mm;padding:.4mm 3mm;line-height:1.25;flex:none;}
-.idp-meta{margin-top:.8mm;font-size:2.6mm;line-height:1.25;text-align:center;color:#1f2937;flex:none;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.idp-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:1mm;}
+.idp-name{font-size:3.7mm;font-weight:800;line-height:1.12;max-height:12.4mm;overflow:hidden;word-break:break-word;}
+.idp-roll{align-self:flex-start;background:var(--c);color:#fff;font-weight:800;font-size:4.2mm;letter-spacing:.04em;border-radius:1.2mm;padding:.4mm 2.6mm;line-height:1.25;}
+.idp-meta{font-size:2.4mm;line-height:1.2;color:#1f2937;overflow:hidden;max-height:7.4mm;}
 .idp-meta b{color:var(--cd);}
-.idp-qr{margin-top:auto;margin-bottom:1.4mm;width:30.5mm;height:30.5mm;box-sizing:border-box;background:#fff;padding:1.6mm;border:.35mm solid var(--c);border-radius:1.2mm;flex:none;}
+.idp-fam{margin-top:1.3mm;border-top:.3mm solid var(--c);padding-top:1mm;font-size:2.55mm;line-height:1.3;flex:none;}
+.idp-fam div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.idp-fam span{color:var(--cd);font-weight:800;}
+.idp-qr{margin:auto;width:34mm;height:34mm;box-sizing:border-box;background:#fff;padding:1.8mm;border:.35mm solid var(--c);border-radius:1.2mm;flex:none;}
 .idp-qr canvas,.idp-qr img{display:block;width:100%!important;height:100%!important;image-rendering:pixelated;}
-.idp-foot{background:var(--cl);border-top:.4mm solid var(--c);color:var(--cd);font-size:2.3mm;font-weight:800;text-align:center;padding:.8mm 1mm;flex:none;letter-spacing:.03em;height:4.2mm;box-sizing:border-box;}
-.idp-back-body{flex:1;padding:2.2mm 2.6mm 1mm;display:flex;flex-direction:column;gap:1.5mm;}
-.idp-row{border-left:.9mm solid var(--c);padding-left:1.8mm;}
-.idp-lab{font-size:2.1mm;font-weight:800;color:var(--cd);text-transform:uppercase;letter-spacing:.04em;}
-.idp-val{font-size:3mm;line-height:1.25;font-weight:600;word-break:break-word;}
-.idp-val.big{font-size:3.8mm;font-weight:800;}
-.idp-return{margin-top:auto;font-size:2.3mm;text-align:center;color:#475467;padding-bottom:1mm;}
-.id-print-grid-p{display:grid;grid-template-columns:repeat(3,54mm);grid-template-rows:repeat(3,86mm);column-gap:6mm;row-gap:6mm;justify-content:center;align-content:start;}
+.idp-foot.idp-bar{height:2.4mm;background:var(--c);flex:none;}
+.id-print-grid-p{display:grid;grid-template-columns:repeat(3,50.8mm);grid-template-rows:repeat(3,88.9mm);column-gap:5mm;row-gap:4mm;justify-content:center;align-content:start;}
 @media print{ .idp-face{print-color-adjust:exact;-webkit-print-color-adjust:exact;box-shadow:none;} .idp-top,.idp-roll,.idp-foot{print-color-adjust:exact;-webkit-print-color-adjust:exact;} }
 
 
@@ -4640,18 +4639,19 @@ function idPrintModalHTML(m){
   return `<div class="modal-overlay" onclick="if(event.target===this)closeModal()"><div class="modal">
     <h3>Print student I-card</h3>
     <div class="form-grid">
-      <label>Card layout<select id="idprint-layout">
-        <option value="portrait" ${state.idLayout!=='landscape'?'selected':''}>Portrait for lanyard — 54 × 86 mm (green = full fee, orange = monthly)</option>
+      <label>Card layout<select id="idprint-layout" onchange="document.getElementById('idprint-extra').style.display=this.value==='landscape'?'contents':'none'">
+        <option value="portrait" ${state.idLayout!=='landscape'?'selected':''}>Portrait, one side — 2 × 3.5 inch (green = full fee, orange = monthly)</option>
         <option value="landscape" ${state.idLayout==='landscape'?'selected':''}>Landscape — 85.6 × 54 mm</option>
       </select></label>
+      <div id="idprint-extra" style="display:${state.idLayout==='landscape'?'contents':'none'};">
       <label>Print side<select id="idprint-side">
         <option value="both" ${state.idPrintSide==='both'?'selected':''}>Front and back — duplex</option>
         <option value="front" ${state.idPrintSide==='front'?'selected':''}>Front only</option>
         <option value="back" ${state.idPrintSide==='back'?'selected':''}>Back only</option>
       </select></label>
-      <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:13px;"><input type="checkbox" id="idprint-mirror" ${state.idPrintMirror?'checked':''}/> Mirror back-side positions for manual printing</label>
+      <label style="display:flex;align-items:center;gap:8px;text-transform:none;font-size:13px;"><input type="checkbox" id="idprint-mirror" ${state.idPrintMirror?'checked':''}/> Mirror back-side positions for manual printing</label></div>
     </div>
-    <div class="muted" style="margin-top:10px;">${n} card(s) · ${state.idLayout==='landscape'?'8':'9'} per A4 page · flip on long edge for duplex printing</div>
+    <div class="muted" style="margin-top:10px;">${n} card(s) · ${state.idLayout==='landscape'?'8 per A4 page · flip on long edge for duplex printing':'9 per A4 page · one side only — print at 100% (no “fit to page”)'}</div>
     <div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-primary" id="idprint-btn" onclick="submitIDPrint()">Print</button></div>
   </div></div>`;
 }
@@ -4668,39 +4668,27 @@ function cardFaceHTML(s,face){
  return card?card.outerHTML:'';
 }
 function idpIsMonthly(s){ return s.fee_mode==='monthly'; }
-function idpFaceHTML(s,face){
-  const safeRoll=safeId(s.roll_no), month=idpIsMonthly(s), cls='idp-face '+(month?'idp-month':'idp-full');
-  const head=`<div class="idp-top"><div class="idp-logo">${idCardLogoHTML()}</div><div><div class="idp-title">${esc(ID_CARD_HINDI_TITLE)}</div><div class="idp-sub">${esc(hostelIdCardAddress())}${state.idCardMobile?` · <b class="idp-ph">☎ ${esc(state.idCardMobile)}</b>`:''}</div></div></div>`;
-  if(face==='back') return `<div class="${cls}">${head}<div class="idp-back-body">
-      <div class="idp-row"><div class="idp-lab">Father's name</div><div class="idp-val">${esc(s.father_name||'—')}</div></div>
-      <div class="idp-row"><div class="idp-lab">Mother's name</div><div class="idp-val">${esc(s.mother_name||'—')}</div></div>
-      <div class="idp-row"><div class="idp-lab">District</div><div class="idp-val big">${esc(s.addr_district||'—')}</div></div>
-      <div class="idp-row"><div class="idp-lab">Address</div><div class="idp-val" style="font-size:2.6mm;">${esc(studentAddressText(s))}</div></div>
-      <div class="idp-row"><div class="idp-lab">Valid till</div><div class="idp-val">${esc(studentIDValidTill(s))}</div></div></div>
-    <div class="idp-foot">If found, return to hostel office</div></div>`;
-  const room=s.room?`Room <b>${esc(s.room)}</b>`:'';
-  return `<div class="${cls}">${head}<div class="idp-body">
-      <div id="printphoto-${safeRoll}" class="idp-photo" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
-      <div class="idp-name">${esc(s.name||'—')}</div>
-      <div class="idp-roll">${esc(s.roll_no||'—')}</div>
-      <div class="idp-meta">${esc(studentBatchText(s))}${room?' · '+room:''}</div>
-      <div id="printqr-${safeRoll}" class="idp-qr id-qr-slot"></div></div>
+function idpFaceHTML(s){
+  const safeRoll=safeId(s.roll_no), cls='idp-face '+(idpIsMonthly(s)?'idp-month':'idp-full');
+  const room=s.room?` · Room <b>${esc(s.room)}</b>`:'';
+  return `<div class="${cls}"><div class="idp-top"><div class="idp-logo">${idCardLogoHTML()}</div><div class="idp-hb">
+      <div class="idp-title">${esc(ID_CARD_HINDI_TITLE)}</div><div class="idp-sub">${esc(hostelIdCardAddress())}</div>
+      ${state.idCardMobile?`<div class="idp-ph">☎ ${esc(state.idCardMobile)}</div>`:''}</div></div>
+    <div class="idp-body">
+      <div class="idp-row1"><div id="printphoto-${safeRoll}" class="idp-photo" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
+        <div class="idp-id"><div class="idp-name">${esc(s.name||'—')}</div><div class="idp-roll">${esc(s.roll_no||'—')}</div>
+          <div class="idp-meta">${esc(studentBatchText(s))}${room}</div></div></div>
+      <div class="idp-fam"><div><span>Father:</span> ${esc(s.father_name||'—')}</div><div><span>Mother:</span> ${esc(s.mother_name||'—')}</div><div><span>District:</span> <b>${esc(s.addr_district||'—')}</b></div></div>
+      <div id="printqr-${safeRoll}" class="idp-qr"></div></div>
     <div class="idp-foot idp-bar"></div></div>`;
 }
-function buildIDPrintPagesPortrait(list,mode,mirror){
+function buildIDPrintPagesPortrait(list){
   const pages=[];
-  for(let i=0;i<list.length;i+=9){
-    const chunk=list.slice(i,i+9);
-    for(const face of (mode==='both'?['front','back']:[mode])){
-      let ordered=chunk.slice();
-      if(face==='back'&&mirror){ ordered=[]; for(let j=0;j<chunk.length;j+=3){ const row=chunk.slice(j,j+3); while(row.length<3) row.push(null); ordered.push(...row.reverse()); } }
-      pages.push(`<div class="id-print-page"><div class="id-print-grid-p">${ordered.map(x=>x?idpFaceHTML(x,face):'<div></div>').join('')}</div></div>`);
-    }
-  }
+  for(let i=0;i<list.length;i+=9) pages.push(`<div class="id-print-page"><div class="id-print-grid-p">${list.slice(i,i+9).map(idpFaceHTML).join('')}</div></div>`);
   return pages.join('');
 }
 function buildIDPrintPages(list,mode,mirror){
- if(state.idLayout!=='landscape') return buildIDPrintPagesPortrait(list,mode,mirror);
+ if(state.idLayout!=='landscape') return buildIDPrintPagesPortrait(list);
  const pages=[];
  for(let i=0;i<list.length;i+=8){
    const chunk=list.slice(i,i+8);
@@ -4716,6 +4704,7 @@ function buildIDPrintPages(list,mode,mirror){
 }
 async function printSelectedIDCards(students,side='both',mirror=false){
  if(!students.length){toast('No student selected.','error');return;}
+ if(state.idLayout!=='landscape') side='front';
  const area=document.getElementById('print-area');
  area.removeAttribute('data-print-kind');
  area.innerHTML=buildIDPrintPages(students,side,mirror);
