@@ -732,7 +732,13 @@ async function storageDelete(key, shared){
 /* ============================================================
    SUPABASE REST HELPERS
    ============================================================ */
+const LOGIN_FAILS={n:0,until:0};
 async function sbSignIn(email, password){
+  if (Date.now()<LOGIN_FAILS.until) throw new Error('Too many wrong attempts. Wait '+Math.ceil((LOGIN_FAILS.until-Date.now())/1000)+' seconds and try again.');
+  try{ return await sbSignInRaw(email,password); }
+  catch(e){ if (/invalid|credential|password|login failed/i.test(e.message)){ if(++LOGIN_FAILS.n>=5){ LOGIN_FAILS.until=Date.now()+60000; LOGIN_FAILS.n=0; } } throw e; }
+}
+async function sbSignInRaw(email, password){
   const res = await fetch(`${state.sbUrl}/auth/v1/token?grant_type=password`, { method:'POST', headers:{ apikey:state.sbAnonKey, 'Content-Type':'application/json' }, body: JSON.stringify({ email, password }) });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error_description || data.msg || 'Login failed.');
@@ -774,12 +780,23 @@ async function handleSessionExpired(){
 async function sbRequest(path, opts){
   opts = opts || {};
   const token = await getValidAccessToken();
-  const res = await fetch(`${state.sbUrl}/rest/v1${path}`, {
-    method: opts.method || 'GET',
-    headers: Object.assign({ apikey:state.sbAnonKey, Authorization:`Bearer ${token}`, 'Content-Type':'application/json', 'X-Device-Id':DEVICE_ID }, opts.headers||{}),
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined
-  });
-  const text = await res.text();
+  // Never hang forever on a bad network: give up after 45 s with a clear message.
+  const ctl = (typeof AbortController!=='undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(()=>ctl.abort(), 45000) : null;
+  let res, text;
+  try{
+    res = await fetch(`${state.sbUrl}/rest/v1${path}`, {
+      method: opts.method || 'GET',
+      headers: Object.assign({ apikey:state.sbAnonKey, Authorization:`Bearer ${token}`, 'Content-Type':'application/json', 'X-Device-Id':DEVICE_ID }, opts.headers||{}),
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+      signal: ctl ? ctl.signal : undefined
+    });
+    text = await res.text();
+  }catch(e){
+    if (e && e.name==='AbortError') throw new Error('The network is too slow — please try again.');
+    if (typeof navigator!=='undefined' && navigator.onLine===false) throw new Error('You are offline. Check the internet and try again.');
+    throw e;
+  }finally{ if (timer) clearTimeout(timer); }
   let data = null;
   try{ data = text ? JSON.parse(text) : null; } catch(e){ data = text; }
   if (!res.ok){
@@ -1198,6 +1215,12 @@ function currentScanMode(){
    this is what fixes QR codes / photos disappearing after a
    re-render triggered by an async data load)
    ============================================================ */
+function syncOfflineBar(){
+  let b=document.getElementById('offline-bar'); const off=(typeof navigator!=='undefined'&&navigator.onLine===false);
+  if(off&&!b){ b=document.createElement('div'); b.id='offline-bar'; b.textContent='⚠ You are offline — changes will not save until the internet is back.'; b.style.cssText='position:fixed;left:0;right:0;top:0;z-index:9999;background:#b91c1c;color:#fff;text-align:center;padding:6px 10px;font-size:13px;font-weight:700;'; document.body.appendChild(b); }
+  else if(!off&&b) b.remove();
+}
+window.addEventListener('online',syncOfflineBar); window.addEventListener('offline',syncOfflineBar);
 function render(){
   const app = document.getElementById('app'); if (!app) return;
   if (state.view==='loading') app.innerHTML = renderLoading();
@@ -1345,6 +1368,8 @@ function paintGuestPhotos(){
   });
 }
 function runPostRenderEffects(){
+  try{ syncOfflineBar(); }catch(e){}
+  try{ document.querySelectorAll('#app img:not([loading])').forEach(i=>{ i.loading='lazy'; i.decoding='async'; }); }catch(e){}
   try{ paintGuestPhotos(); }catch(e){}
   try{ paintBookPhotos(); }catch(e){}
   try{ if(state.modal&&state.modal.type==='studentForm') feeUiSync('init'); }catch(e){}
@@ -2675,7 +2700,7 @@ function renderMissingTab(){
     <div class="card-head"><h3>Missing information</h3><span class="muted">${all.length} student${all.length===1?'':'s'} need details</span></div>
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${chip('any','Any',all.length)}${MISS_FIELDS.map(([k,l])=>chip(k,l,counts[k]||0)).join('')}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-      <input id="search-input" class="search-input" placeholder="Search name, roll or room…" value="${esc(state.search)}" oninput="state.search=this.value;state.missShow=100;update()" />
+      <input id="search-input" class="search-input" placeholder="Search name, roll or room…" value="${esc(state.search)}" oninput="state.search=this.value;state.missShow=100;debouncedUpdate()" />
       <select class="select-sm" onchange="state.missBatch=this.value;state.missShow=100;update()"><option value="">All batches</option>${batches.map(b=>`<option value="${esc(b.id)}" ${state.missBatch===b.id?'selected':''}>${esc(b.short_code||b.name)}</option>`).join('')}</select>
       <button class="btn btn-secondary btn-sm" onclick="exportMissing()">Download list</button>
     </div>
@@ -2745,7 +2770,7 @@ function renderDuesTab(){
   return `<div class="card">
     <div class="card-head"><h3>Fee dues</h3><span class="muted">${rows.length} student${rows.length===1?'':'s'} · ${fmtMoney(total)} outstanding</span></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-      <input id="search-input" class="search-input" placeholder="Search name, roll or room…" value="${esc(state.search)}" oninput="state.search=this.value;update()" />
+      <input id="search-input" class="search-input" placeholder="Search name, roll or room…" value="${esc(state.search)}" oninput="state.search=this.value;debouncedUpdate()" />
       <select class="select-sm" onchange="state.duesMin=Number(this.value);update()">${[[0,'Any amount'],[1000,'₹1,000 or more'],[5000,'₹5,000 or more'],[10000,'₹10,000 or more']].map(([v,l])=>`<option value="${v}" ${state.duesMin===v?'selected':''}>${l}</option>`).join('')}</select>
       <select class="select-sm" onchange="state.duesSort=this.value;update()"><option value="amount" ${state.duesSort==='amount'?'selected':''}>Highest due first</option><option value="name" ${state.duesSort==='name'?'selected':''}>Name A–Z</option></select>
       <button class="btn btn-secondary btn-sm" onclick="exportDues()">Download list</button>
@@ -3309,7 +3334,9 @@ function renderPaginatedStudentList(list){
 }
 function loadMoreStudents(){ state.studentsPage = (state.studentsPage||1) + 1; update(); }
 function resetStudentsPagination(){ state.studentsPage = 1; }
-function onSearchInput(val){ state.search=val; resetStudentsPagination(); update(); }
+let _searchTimer=null;
+function debouncedUpdate(ms){ clearTimeout(_searchTimer); _searchTimer=setTimeout(update,ms||180); }
+function onSearchInput(val){ state.search=val; resetStudentsPagination(); debouncedUpdate(); }
 function searchInBin(){ state.studentsView='recycle'; resetStudentsPagination(); loadStudents().then(update); }
 function setStudentsView(v){ state.studentsView=v; if(v==='active'&&state.statusFilter==='permanent')state.statusFilter='all'; state.search=''; resetStudentsPagination(); loadStudents().then(update); }
 function setStudentGroupView(v){ state.studentGroupView=v; resetStudentsPagination(); update(); }
@@ -4667,7 +4694,8 @@ function cardFaceHTML(s,face){
  const card=container.querySelector('.id-card-'+face);
  return card?card.outerHTML:'';
 }
-function idpIsMonthly(s){ return s.fee_mode==='monthly'; }
+// GREEN = fully paid (one-time fee, nothing due). ORANGE = monthly student, or anyone who still has dues.
+function idpIsMonthly(s){ let due=0; try{ due=feeBalance(s)||0; }catch(e){} return s.fee_mode==='monthly'||due>=1; }   // any real due (₹1 or more) turns the card orange; rounding dust does not
 function idpFaceHTML(s){
   const safeRoll=safeId(s.roll_no), cls='idp-face '+(idpIsMonthly(s)?'idp-month':'idp-full');
   const room=s.room?` · Room <b>${esc(s.room)}</b>`:'';
@@ -8112,6 +8140,8 @@ async function recordPayment(rollNo){
 }
 async function actuallyRecordPayment(rollNo, amount, method, uid, bank, note, recvId){
   if(!canDo('record_payment')){toast('Payment permission denied.','error');return;}
+  if (state._payBusy){ return; }   // a payment is already being saved — ignore double taps
+  state._payBusy=true;
   const btn = document.getElementById('pay-btn'); if (btn){ btn.disabled=true; btn.textContent='Recording…'; }
   try{
     await sbRpc('record_payment', { p_roll_no: rollNo, p_amount: amount, p_note: note, p_method: method, p_uid: uid, p_bank: bank });
@@ -8129,6 +8159,7 @@ async function actuallyRecordPayment(rollNo, amount, method, uid, bank, note, re
     if (tagWarn) toast(tagWarn,'error');
     openStudentProfile(rollNo);
   }catch(e){ toast(e.message,'error'); if (btn){ btn.disabled=false; btn.textContent='Record payment'; } }
+  finally{ state._payBusy=false; }
 }
 function confirmMarkFullPaid(rollNo, name, due){
   state.modal = { type:'markFullPaid', rollNo, name, due };
