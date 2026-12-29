@@ -2754,31 +2754,36 @@ function guardianPhone(st){
 }
 function duesRows(){
   const q=(state.search||'').trim().toLowerCase(), min=Number(state.duesMin)||0;
-  const rows=visibleStudents().filter(s=>!s.archived).map(s=>{ const lg=monthLedger(s); return {s,due:lg?lg.dueAmount:(Number(s.fee_total)||0)-(Number(s.fee_paid)||0),months:lg?dueMonthsText(s):''}; })
-    .filter(x=>x.due>0&&x.due>=min)
+  const now=state.duesMode==='now';   // default = OVERALL balance (everything still unpaid); 'now' = only what is already due
+  const rows=visibleStudents().filter(s=>!s.archived).map(s=>{ const lg=monthLedger(s), plain=Math.max(0,(Number(s.fee_total)||0)-(Number(s.fee_paid)||0));
+      const dueNow=lg?lg.dueAmount:plain, overall=lg?Math.max(lg.courseLeft,lg.dueAmount):plain;
+      return {s,due:now?dueNow:overall,dueNow,overall,months:lg?dueMonthsText(s):''}; })
+    .filter(x=>x.due>=1&&x.due>=min)
     .filter(x=>!q||(x.s.name||'').toLowerCase().includes(q)||(x.s.roll_no||'').toLowerCase().includes(q)||(x.s.room||'').toLowerCase().includes(q));
   rows.sort((a,b)=>state.duesSort==='name'?(a.s.name||'').localeCompare(b.s.name||''):b.due-a.due);
   return rows;
 }
 function exportDues(){
   const rows=duesRows();
-  const lines=[['RollNo','Name','Room','Batch','Due','GuardianPhone'].join(',')].concat(rows.map(x=>[csvEscape(x.s.roll_no),csvEscape(x.s.name),csvEscape(x.s.room||''),csvEscape(studentBatchLabels(x.s)),x.due,csvTextCell?csvTextCell(guardianPhone(x.s)):csvEscape(guardianPhone(x.s))].join(',')));
+  const lines=[['RollNo','Name','Room','Batch','Due','DueNow','OverallBalance','GuardianPhone'].join(',')].concat(rows.map(x=>[csvEscape(x.s.roll_no),csvEscape(x.s.name),csvEscape(x.s.room||''),csvEscape(studentBatchLabels(x.s)),x.due,x.dueNow,x.overall,csvTextCell?csvTextCell(guardianPhone(x.s)):csvEscape(guardianPhone(x.s))].join(',')));
   downloadTextFile(lines.join('\n'),'fee-dues.csv','text/csv');
 }
 function renderDuesTab(){
   const rows=duesRows(), total=rows.reduce((a,x)=>a+x.due,0);
   return `<div class="card">
-    <div class="card-head"><h3>Fee dues</h3><span class="muted">${rows.length} student${rows.length===1?'':'s'} · ${fmtMoney(total)} outstanding</span></div>
+    <div class="card-head"><h3>Fee dues</h3><span class="muted">${rows.length} student${rows.length===1?'':'s'} · ${fmtMoney(total)} ${state.duesMode==='now'?'due now':'overall balance'}</span></div>
+    <div class="segmented" style="margin-bottom:10px;"><button class="${state.duesMode==='now'?'':'active'}" onclick="state.duesMode='all';update()">Overall balance</button><button class="${state.duesMode==='now'?'active':''}" onclick="state.duesMode='now';update()">Due now only</button></div>
+    <p class="muted" style="margin:0 0 10px;font-size:12.5px;"><b>Overall balance</b> = everything the student still has to pay (monthly or one-time). One-time students who are fully paid are not listed.</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
       <input id="search-input" class="search-input" placeholder="Search name, roll or room…" value="${esc(state.search)}" oninput="state.search=this.value;debouncedUpdate()" />
       <select class="select-sm" onchange="state.duesMin=Number(this.value);update()">${[[0,'Any amount'],[1000,'₹1,000 or more'],[5000,'₹5,000 or more'],[10000,'₹10,000 or more']].map(([v,l])=>`<option value="${v}" ${state.duesMin===v?'selected':''}>${l}</option>`).join('')}</select>
       <select class="select-sm" onchange="state.duesSort=this.value;update()"><option value="amount" ${state.duesSort==='amount'?'selected':''}>Highest due first</option><option value="name" ${state.duesSort==='name'?'selected':''}>Name A–Z</option></select>
       <button class="btn btn-secondary btn-sm" onclick="exportDues()">Download list</button>
     </div>
-    ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due,months})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
-      const msg=vgMsg('fee',s,{amount:fmtMoney(due),months});
+    ${rows.length?`<div class="dues-list">${rows.slice(0,200).map(({s,due,dueNow,overall,months})=>{const ph=guardianPhone(s); const num=ph.length===10?'91'+ph:ph;
+      const msg=vgMsg('fee',s,{amount:fmtMoney(dueNow>=1?dueNow:due),months});
       return `<div class="dues-row">
-        <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}${months?' · due: '+esc(months):''}</small></div>
+        <div class="dues-main" onclick="openStudentProfile('${escAttr(s.roll_no)}')"><b>${esc(s.name)}</b><small class="muted">${esc(s.roll_no)} · Room ${esc(s.room||'—')}${months?' · due: '+esc(months):''}${state.duesMode!=='now'&&dueNow>=1&&Math.round(dueNow)!==Math.round(overall)?' · due now '+esc(fmtMoney(dueNow)):''}</small></div>
         <div class="dues-amt">${fmtMoney(due)}</div>
         <div class="dues-actions">${contactIconsHTML(s,msg)||'<span class="muted" style="font-size:12px;">No number on file</span>'}</div>
       </div>`;}).join('')}</div>
