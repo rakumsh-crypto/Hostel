@@ -529,17 +529,17 @@ a{color:var(--primary);}
 .idp-ph{font-size:2.9mm;font-weight:800;opacity:1;letter-spacing:.02em;margin-top:.5mm;}
 .idp-body{flex:1;display:flex;flex-direction:column;padding:1.5mm 2mm 0;min-height:0;}
 .idp-row1{display:flex;gap:2mm;align-items:flex-start;flex:none;}
-.idp-photo{width:18mm;height:22mm;border-radius:1.4mm;border:.7mm solid var(--c);background:#E8EEF8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;font-size:7mm;color:#24324A;flex:none;}
+.idp-photo{width:17mm;height:20.5mm;border-radius:1.4mm;border:.7mm solid var(--c);background:#E8EEF8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;font-size:7mm;color:#24324A;flex:none;}
 .idp-photo img{width:100%;height:100%;object-fit:cover;display:block;}
 .idp-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:1mm;}
-.idp-name{font-size:3.7mm;font-weight:800;line-height:1.12;max-height:12.4mm;overflow:hidden;word-break:break-word;}
-.idp-roll{align-self:flex-start;background:var(--c);color:#fff;font-weight:800;font-size:4.2mm;letter-spacing:.04em;border-radius:1.2mm;padding:.4mm 2.6mm;line-height:1.25;}
+.idp-name{font-size:3.4mm;font-weight:800;line-height:1.1;max-height:11.2mm;overflow:hidden;word-break:break-word;}
+.idp-roll{align-self:flex-start;background:var(--c);color:#fff;font-weight:800;font-size:4.2mm;letter-spacing:.04em;border-radius:1.2mm;padding:.2mm 2.4mm;line-height:1.2;}
 .idp-meta{font-size:2.4mm;line-height:1.2;color:#1f2937;overflow:hidden;max-height:7.4mm;}
 .idp-meta b{color:var(--cd);}
-.idp-fam{margin-top:1.3mm;border-top:.3mm solid var(--c);padding-top:1mm;font-size:2.55mm;line-height:1.3;flex:none;}
+.idp-fam{margin-top:1mm;border-top:.3mm solid var(--c);padding-top:.8mm;font-size:2.5mm;line-height:1.25;flex:none;}
 .idp-fam div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .idp-fam span{color:var(--cd);font-weight:800;}
-.idp-qr{margin:auto;width:34mm;height:34mm;box-sizing:border-box;background:#fff;padding:1.8mm;border:.35mm solid var(--c);border-radius:1.2mm;flex:none;}
+.idp-qr{margin:auto;width:32mm;height:32mm;box-sizing:border-box;background:#fff;padding:1.8mm;border:.35mm solid var(--c);border-radius:1.2mm;flex:none;}
 .idp-qr canvas,.idp-qr img{display:block;width:100%!important;height:100%!important;image-rendering:pixelated;}
 .idp-foot.idp-bar{height:2.4mm;background:var(--c);flex:none;}
 .id-print-grid-p{display:grid;grid-template-columns:repeat(3,50.8mm);grid-template-rows:repeat(3,88.9mm);column-gap:5mm;row-gap:4mm;justify-content:center;align-content:start;}
@@ -666,7 +666,6 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
-
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -1652,7 +1651,7 @@ async function loadAllForRole(){
   else if (state.user.role==='accountant' || state.user.role==='viewer') await Promise.all([loadStudents(),loadStudentBatchMemberships(),loadActivity(),loadLeaves(),loadTotalDiscounts(),loadCurrentMonthCollections(),loadFeeSettingDates(),loadMonthlyPaymentStatus()]);
   else await loadActivity();
   if (state.user.role!=='gatekeeper') await Promise.all([loadVerifyCounts(),loadReceivers()]);
-  Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadFeeRequests():Promise.resolve()),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadLeaveExtra():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadComplaints():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadLockers():Promise.resolve()),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
+  Promise.allSettled([loadSeenSrv(),loadAlertResolutions(),loadGateAlerts(),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadFeeRequests():Promise.resolve()),(state.user.role!=='gatekeeper'&&state.user.role!=='viewer'?loadLeaveExtra():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadComplaints():Promise.resolve()),(state.user.role==='admin'||canDo('edit_student')?loadLockers():Promise.resolve()),(canDo('add_student')?loadTempGuests():Promise.resolve())]).then(()=>{ refreshBellBadge(); });
   startBellPoll();
   startAutoSync();
 }
@@ -1783,6 +1782,44 @@ function renderLockersTab(){
     ${cfg.map(card).join('')}
     <div class="card"><h3 style="margin:0 0 6px;">Students without a locker (${noLocker.length})</h3><input class="search-input" type="search" placeholder="Search name, roll or room…" value="${esc(state.lockerSearch||'')}" oninput="state.lockerSearch=this.value;update()" style="width:100%;margin-bottom:8px;" />
       ${list.length?`<div class="dues-list">${list.map(x=>`<div class="dues-row"><div class="dues-main" onclick="openStudentProfile('${escAttr(x.roll_no)}')"><b>${esc(x.name)}</b><small class="muted">${esc(x.roll_no)} · Room ${esc(x.room||'—')}</small></div><div class="dues-actions">${canEdit?`<button class="btn btn-secondary btn-sm" onclick="openLockerAssign('${escAttr(x.id)}','')">Assign</button>`:''}</div></div>`).join('')}</div>`:'<p class="empty-hint" style="margin:0;">Everyone has a locker. 🎉</p>'}</div>`;
+}
+
+
+/* ===== I-card checker: has the student been GIVEN his I-card? (like the lockers idea) ===== */
+function icOn(){ return !!(state.students&&state.students.length&&('icard_given_at' in state.students[0])); }
+function icChip(s){ return (s&&s.icard_given_at)?`<span class="chip" style="font-size:11px;padding:1px 8px;background:#ecfdf5;color:#047857;" title="I-card given ${esc(fmtDateOnly(localDateStr(new Date(s.icard_given_at))))}${s.icard_given_by?' by '+esc(s.icard_given_by):''}">🪪 I-card ✓</span>`:''; }
+function icCanEdit(){ return state.user&&(state.user.role==='admin'||canDo('edit_student')); }
+async function icSet(ids,given){
+  if(!icCanEdit()){ toast('You do not have permission.','error'); return; }
+  ids=[].concat(ids).filter(Boolean); if(!ids.length) return;
+  try{
+    const r=await sbUpdate('students',`?id=in.(${ids.map(encodeURIComponent).join(',')})`,{icard_given_at:given?new Date().toISOString():null});
+    if(!r||!r.length) throw new Error('Not saved — you may not have permission.');
+    r.forEach(row=>{ const x=(state.students||[]).find(z=>z.id===row.id); if(x){ x.icard_given_at=row.icard_given_at; x.icard_given_by=row.icard_given_by; } });
+    state.icSel={}; toast(given?`${r.length} I-card${r.length>1?'s':''} marked as given ✓`:'Marked as NOT given.','success');
+  }catch(e){ toast(/icard_given|schema cache|column/i.test(e.message)?'Run migration-v57.sql first.':e.message,'error'); }
+  update();
+}
+function icToggleSel(id,on){ state.icSel=state.icSel||{}; if(on) state.icSel[id]=true; else delete state.icSel[id]; update(); }
+function renderICardsTab(){
+  if(!icOn()) return `<div class="card"><h3>🪪 I-cards</h3><p class="muted">This section needs one database step: run <b>migration-v57.sql</b> in Supabase, then refresh.</p></div>`;
+  const all=(state.students||[]).filter(x=>!x.archived), given=all.filter(x=>x.icard_given_at), not=all.filter(x=>!x.icard_given_at), canEdit=icCanEdit();
+  const view=state.icView==='given'?'given':'not', q=(state.icSearch||'').trim().toLowerCase();
+  const src=(view==='given'?given:not).filter(x=>!q||[x.name,x.roll_no,x.room,x.locker_code].some(v=>String(v||'').toLowerCase().includes(q)));
+  const shown=src.slice(0,150), sel=Object.keys(state.icSel||{}).filter(k=>state.icSel[k]);
+  const tile=(n,l,cls)=>`<div class="stat-card ${cls||''}"><div class="stat-num">${n}</div><div class="stat-label">${l}</div></div>`;
+  const pct=all.length?Math.round(given.length/all.length*100):0; state._icShown=shown.map(x=>x.id);
+  return `<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));">${tile(all.length,'Students')}${tile(given.length,'I-card given')}${tile(not.length,'Not given yet')}${tile(pct+'%','Done')}</div>
+    <div class="lk-bar" style="margin:4px 0 12px;"><div style="width:${pct}%;background:var(--green,#16a34a);"></div></div>
+    <div class="card"><div class="segmented" style="margin-bottom:8px;"><button class="${view==='not'?'active':''}" onclick="state.icView='not';state.icSel={};update()">Not given (${not.length})</button><button class="${view==='given'?'active':''}" onclick="state.icView='given';state.icSel={};update()">Given (${given.length})</button></div>
+      <input class="search-input" type="search" placeholder="Search name, roll, room…" value="${esc(state.icSearch||'')}" oninput="state.icSearch=this.value;debouncedUpdate()" style="margin-bottom:8px;" />
+      ${canEdit&&shown.length?`<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;"><button class="btn btn-secondary btn-sm" onclick="state.icSel={};(state._icShown||[]).forEach(i=>state.icSel[i]=true);update()">☑ Select all shown</button>
+        <button class="btn btn-primary btn-sm" ${sel.length?'':'disabled'} onclick="icSet(Object.keys(state.icSel||{}).filter(k=>state.icSel[k]),${view==='not'?'true':'false'})">${view==='not'?'✓ Mark selected as GIVEN':'↩ Mark selected as NOT given'} (${sel.length})</button></div>`:''}
+      ${shown.length?`<div class="dues-list">${shown.map(x=>`<div class="dues-row">
+        ${canEdit?`<label style="display:flex;align-items:center;margin:0 6px 0 0;"><input type="checkbox" ${state.icSel&&state.icSel[x.id]?'checked':''} onchange="icToggleSel('${escAttr(x.id)}',this.checked)" style="width:20px;height:20px;" /></label>`:''}
+        <div class="dues-main" onclick="openStudentProfile('${escAttr(x.roll_no)}')"><b>${esc(x.name)}</b><small class="muted">${esc(x.roll_no)} · Room ${esc(x.room||'—')}${x.icard_given_at?' · given '+esc(fmtDateOnly(localDateStr(new Date(x.icard_given_at))))+(x.icard_given_by?' by '+esc(x.icard_given_by):''):''}</small></div>
+        ${canEdit?`<div class="dues-actions">${view==='not'?`<button class="btn btn-primary btn-sm" onclick="icSet('${escAttr(x.id)}',true)">✓ Given</button>`:`<button class="btn btn-ghost btn-sm" onclick="icSet('${escAttr(x.id)}',false)">↩ Undo</button>`}</div>`:''}</div>`).join('')}</div>
+        ${src.length>shown.length?`<p class="muted">Showing ${shown.length} of ${src.length}. Use search to narrow.</p>`:''}`:`<p class="empty-hint">${view==='not'?'Everyone has their I-card. 🎉':'No I-cards marked as given yet.'}</p>`}</div>`;
 }
 
 /* ===== Complaints: record, mark as Warning or Fine, resolve ===== */
@@ -2007,7 +2044,7 @@ function complaintDelete(id){ confirmAction('Delete this complaint permanently?'
 
 /* ---------- Monthly leave limit: a 3rd leave needs ONE admin approval ---------- */
 async function loadLeaveExtra(){
-  try{ state.leaveExtra=(await sbRpc('leave_extra_list',{}))||[]; state._leaveQuotaOn=true; }catch(e){ state.leaveExtra=[]; state._leaveQuotaOn=false; return; }
+  try{ state.leaveExtra=(await sbRpc('leave_extra_list',{}))||[]; state._leaveQuotaOn=true; }catch(e){ if(/function|schema cache|could not find/i.test(e.message||'')){ state.leaveExtra=[]; state._leaveQuotaOn=false; } return; }
   try{ const r=await sbSelect('app_settings','?key=eq.leave_month_limit&select=value&limit=1'); const v=r&&r[0]&&Number(r[0].value); state.leaveLimit=Number.isFinite(v)?v:2; }catch(e){ state.leaveLimit=state.leaveLimit??2; }
 }
 async function saveLeaveLimit(){
@@ -2090,7 +2127,7 @@ function leaveApprovalCell(l){
 }
 /* ---------- Price-change requests (staff → admin approval) ---------- */
 async function loadFeeRequests(){
-  try{ state.feeReqs=(await sbRpc('fee_change_list',{}))||[]; state._feeReqOn=true; }catch(e){ state.feeReqs=[]; state._feeReqOn=false; return; }
+  try{ state.feeReqs=(await sbRpc('fee_change_list',{}))||[]; state._feeReqOn=true; }catch(e){ if(/function|schema cache|could not find/i.test(e.message||'')){ state.feeReqs=[]; state._feeReqOn=false; } return; }   // a network blip keeps the last list (never wipes notices)
   if(state.user&&state.user.role!=='admin'){ try{ state.feeAdmins=(await sbRpc('fee_change_admins',{}))||[]; }catch(e){ state.feeAdmins=[]; } }
 }
 function feeReqAmt(r,v){ return fmtMoney(v)+(r&&r.fee_mode==='monthly'?' /month':''); }
@@ -2252,7 +2289,10 @@ function stopAutoSync(){
   window.removeEventListener('focus', onSyncWake);
   window.removeEventListener('online', onSyncWake);
 }
-function onSyncWake(){ if(!document.hidden && Date.now()-lastSyncAt>20*1000) runAutoSync(true); }
+function onSyncWake(){
+  if(!document.hidden && state.user && state.view==='app' && state.user.role!=='gatekeeper' && state.user.role!=='viewer') refreshRequestAlerts();   // phone woke up → fetch admin decisions now
+  if(!document.hidden && Date.now()-lastSyncAt>20*1000) runAutoSync(true);
+}
 function newestStudentStamp(){
   let m=null; (state.students||[]).forEach(s=>{ const t=s.updated_at||s.created_at; if(t && (!m || t>m)) m=t; }); return m;
 }
@@ -2389,7 +2429,7 @@ function navHTML(items, current, setter){
 function renderAdminShell(){
   const pendingCount = state.loginRequests.filter(r=>r.status==='pending').length;
   return `<div class="app-shell">
-    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['complaints','Complain'],['transactions','Transactions'],['dues','Dues'],['batches','Batches'],['rooms','Rooms'],['lockers','Lockers'],['missing','Missing Info'],['attendance','Attendance'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
+    ${navHTML([['dashboard','Dashboard'],['students','Students'],['leaves','Leaves'],['complaints','Complain'],['transactions','Transactions'],['dues','Dues'],['batches','Batches'],['rooms','Rooms'],['lockers','Lockers'],['icards','I-cards'],['missing','Missing Info'],['attendance','Attendance'],['books','Book Distribution'],['staff','Staff'],['requests','Requests',pendingCount>0?`<span class="nav-badge">${pendingCount}</span>`:''],['devices','Devices'],['activity','Activity Log']], state.adminTab, 'setAdminTab')}
     <div class="main-col">
       ${renderTopbar()}
       <main class="main">
@@ -2400,6 +2440,7 @@ function renderAdminShell(){
            state.adminTab==='batches'?renderBatchesTab():
            state.adminTab==='rooms'?renderRoomsTab():
            state.adminTab==='lockers'?renderLockersTab():
+           state.adminTab==='icards'?renderICardsTab():
            state.adminTab==='dues'?renderDuesTab():
            state.adminTab==='missing'?renderMissingTab():
            state.adminTab==='attendance'?renderAttendanceTab():
@@ -3250,7 +3291,7 @@ function renderStudentCard(s){
       ${studentInitialsAvatar(s,'sc-avatar')}
       <div style="min-width:0;">
         <div class="sc-name">${esc(s.name)}</div>
-        <div class="sc-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)}</div>
+        <div class="sc-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)} ${icChip(s)}</div>
       </div>
       ${due>0? `<span class="pay-pill" title="Dues pending">₹</span>` : `<span class="paid-tick" title="Fully paid — fee cleared">⭐</span>`}
     </div>
@@ -4443,7 +4484,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         <div class="profile-photo" id="profile-photo-holder" onclick="openPhotoLightbox(this)" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
         <div>
           <div class="profile-name">${esc(s.name)}</div>
-          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)}${(state.user.role==='admin'||canDo('edit_student'))&&lockerOn()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();openLockerAssign('${escAttr(s.id)}','')">🔐 ${s.locker_code?'Change':'Assign locker'}</button>`:''}</div>
+          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)} ${icChip(s)}${icOn()&&icCanEdit()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();icSet('${escAttr(s.id)}',${s.icard_given_at?'false':'true'})">🪪 ${s.icard_given_at?'Undo I-card given':'Mark I-card given'}</button>`:''}${(state.user.role==='admin'||canDo('edit_student'))&&lockerOn()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();openLockerAssign('${escAttr(s.id)}','')">🔐 ${s.locker_code?'Change':'Assign locker'}</button>`:''}</div>
           ${currentLeave ? `<span class="out-pill" style="margin-top:6px;">● ${currentLeave.status==='out'?'Out since '+fmtTime(currentLeave.out_at):'Permitted · token '+esc(currentLeave.token||'')}</span>` : ''}
         </div>
       </div>
@@ -4699,8 +4740,16 @@ function cardFaceHTML(s,face){
  const card=container.querySelector('.id-card-'+face);
  return card?card.outerHTML:'';
 }
-// GREEN = fully paid (one-time fee, nothing due). ORANGE = monthly student, or anyone who still has dues.
-function idpIsMonthly(s){ let due=0; try{ due=feeBalance(s)||0; }catch(e){} return s.fee_mode==='monthly'||due>=1; }   // any real due (₹1 or more) turns the card orange; rounding dust does not
+// ORANGE = every monthly student, plus anyone whose dues are above ID_GREEN_MAX_DUE. GREEN = one-time students fully paid or with dues up to that.
+const ID_GREEN_MAX_DUE=3000;
+function idpDue(s){ try{ const lg=monthLedger(s); return lg?lg.dueAmount:feeBalance(s); }catch(e){ return 0; } }
+function idpIsMonthly(s){ return s.fee_mode==='monthly'||(idpDue(s)||0)>ID_GREEN_MAX_DUE; }   // true = ORANGE card: every monthly student, or dues above the green limit
+function idpGender(s){ return s.gender==='male'?'Male':s.gender==='female'?'Female':s.gender==='other'?'Other':'—'; }
+function idpParentPhone(s){   // the guardian/parent contact; else the first valid number that is not the student's own
+  const cs=parseContacts(s.contacts).filter(c=>validPhone(c.phone));
+  const par=cs.find(c=>/parent|guardian|father|mother|papa|mummy/i.test(c.label||''))||cs.find(c=>!/student/i.test(c.label||''));
+  return par?String(par.phone).replace(/[^\d+]/g,''):'';
+}
 function idpFaceHTML(s){
   const safeRoll=safeId(s.roll_no), cls='idp-face '+(idpIsMonthly(s)?'idp-month':'idp-full');
   const room=s.room?` · Room <b>${esc(s.room)}</b>`:'';
@@ -4711,7 +4760,7 @@ function idpFaceHTML(s){
       <div class="idp-row1"><div id="printphoto-${safeRoll}" class="idp-photo" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
         <div class="idp-id"><div class="idp-name">${esc(s.name||'—')}</div><div class="idp-roll">${esc(s.roll_no||'—')}</div>
           <div class="idp-meta">${esc(studentBatchText(s))}${room}</div></div></div>
-      <div class="idp-fam"><div><span>Father:</span> ${esc(s.father_name||'—')}</div><div><span>Mother:</span> ${esc(s.mother_name||'—')}</div><div><span>District:</span> <b>${esc(s.addr_district||'—')}</b></div></div>
+      <div class="idp-fam"><div><span>Father:</span> ${esc(s.father_name||'—')}</div><div><span>Mother:</span> ${esc(s.mother_name||'—')}</div><div><span>District:</span> <b>${esc(s.addr_district||'—')}</b></div><div><span>Gender:</span> ${esc(idpGender(s))}</div><div><span>Parent ☎</span> <b>${esc(idpParentPhone(s)||'—')}</b></div></div>
       <div id="printqr-${safeRoll}" class="idp-qr"></div></div>
     <div class="idp-foot idp-bar"></div></div>`;
 }
@@ -5726,10 +5775,10 @@ function startBellPoll(){   // refreshes alert data every 3 min and only touches
   setInterval(async()=>{
     if(!state.user||state.view!=='app'||document.hidden||state.user.role==='gatekeeper'||state.user.role==='viewer') return;
     await refreshRequestAlerts();
-  },60000);
+  },30000);
 }
 async function refreshRequestAlerts(){
-  await Promise.allSettled([loadFeeRequests(),loadLeaveExtra()]); refreshBellBadge();
+  await Promise.allSettled([loadFeeRequests(),loadLeaveExtra(),loadSeenSrv()]); refreshBellBadge();
   if(state.modal&&state.modal.type==='alerts'&&!state.alertResolving&&!document.activeElement?.matches?.('input,textarea')) update();
 }
 async function loadAlertResolutions(){
@@ -5748,10 +5797,16 @@ function alertRes(a){
 }
 /* "Seen" memory for staff notifications about their own requests (kept on this device, per user) */
 function seenKeys(){ try{ return JSON.parse(localStorage.getItem('hostel_seen_'+(state.user&&state.user.id))||'[]'); }catch(e){ return state._seenMem||[]; } }
-function isSeen(k){ return seenKeys().includes(k)||(state._seenMem||[]).includes(k); }
+function isSeen(k){ return seenKeys().includes(k)||(state._seenMem||[]).includes(k)||(state._seenSrv||[]).includes(k); }
+async function loadSeenSrv(){   // "Seen" is also kept in the database (migration-v58) so it follows the user to every device
+  if(!state.user||state._seenSrvOff) return;
+  try{ const r=await sbSelect('notice_seen','?select=key&order=seen_at.desc&limit=500'); state._seenSrv=(r||[]).map(x=>x.key); }
+  catch(e){ if(/relation|does not exist|schema cache|could not find|404/i.test(e.message||'')) state._seenSrvOff=true; }
+}
 function markSeen(k){
   state._seenMem=(state._seenMem||[]).concat(k);
   try{ const a=seenKeys().filter(x=>x!==k).slice(-199); a.push(k); localStorage.setItem('hostel_seen_'+state.user.id,JSON.stringify(a)); }catch(e){}
+  if(!state._seenSrvOff) sbUpsert('notice_seen',{key:k},'user_id,key').then(()=>{ state._seenSrv=(state._seenSrv||[]).concat(k); }).catch(e=>{ if(/relation|does not exist|schema cache|could not find|404/i.test(e.message||'')) state._seenSrvOff=true; });
   refreshBellBadge(); update();
 }
 function alertItemsRaw(){
@@ -5771,12 +5826,12 @@ function alertItemsRaw(){
     (state.feeReqs||[]).forEach(r=>{
       if(state.user.role==='admin'&&r.status==='pending') items.push({key:'feereq:'+r.id,sev:3,icon:'💬',feereq:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks to change ${r.student_name}'s price ${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}`,sub:`${r.roll_no} · for ${r.to_admin===me?'you':(r.to_admin_name||'admin')} · “${r.remark}”`});
       else if(state.user.role!=='admin'&&r.status==='pending') items.push({key:'feereqp:'+r.id,info:true,sev:1,icon:'⏳',roll:r.roll_no,title:`${r.student_name}: price change waiting for ${r.to_admin_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)} · stays here until the admin decides`});
-      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&!isSeen('feereqd:'+r.id)) items.push({key:'feereqd:'+r.id,seen:true,sev:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?" · Admin's remark: "+r.decision_note:''}`});
+      else if(state.user.role!=='admin'&&r.status!=='pending'&&r.status!=='cancelled'&&!isSeen('feereqd:'+r.id)) items.push({key:'feereqd:'+r.id,seen:true,sev:2,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: price change ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}`,sub:`${feeReqAmt(r,r.old_total)} → ${feeReqAmt(r,r.new_total)}${r.decision_note?" · Admin's remark: "+r.decision_note:''}`});
     }); }
   if(state._leaveQuotaOn){ leaveExtraRows().forEach(r=>{
       if(state.user.role==='admin'&&r.status==='pending') items.push({key:'leavex:'+r.id,sev:3,icon:'🛂',leavex:r.id,roll:r.roll_no,title:`${r.requested_by_name||'Staff'} asks for an extra leave for ${r.student_name}`,sub:`${r.roll_no} · “${r.reason}”`});
       else if(state.user.role!=='admin'&&r.status==='pending') items.push({key:'leavexp:'+r.id,info:true,sev:1,icon:'⏳',roll:r.roll_no,title:`${r.student_name}: extra leave waiting for the admin`,sub:`“${r.reason}” · stays here until the admin decides`});
-      else if(state.user.role!=='admin'&&(r.status==='approved'||r.status==='rejected')&&!isSeen('leavexd:'+r.id+r.status)) items.push({key:'leavexd:'+r.id+r.status,seen:true,sev:r.status==='approved'?2:1,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: extra leave ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}${r.status==='approved'?' — you can grant the pass now':''}`,sub:r.status==='rejected'&&r.decision_note?`Admin's remark: ${r.decision_note}`:r.reason});
+      else if(state.user.role!=='admin'&&(r.status==='approved'||r.status==='rejected')&&!isSeen('leavexd:'+r.id+r.status)) items.push({key:'leavexd:'+r.id+r.status,seen:true,sev:2,icon:r.status==='approved'?'✅':'❌',roll:r.roll_no,title:`${r.student_name}: extra leave ${r.status==='approved'?'✓ APPROVED':'✗ REJECTED'} by ${r.decided_by_name||'admin'}${r.status==='approved'?' — you can grant the pass now':''}`,sub:r.status==='rejected'&&r.decision_note?`Admin's remark: ${r.decision_note}`:r.reason});
       if(state.user.role==='admin'&&r.emergency&&r.decided_at&&Date.now()-new Date(r.decided_at).getTime()<7*86400000&&!isSeen('leavee:'+r.id)) items.push({key:'leavee:'+r.id,seen:true,sev:2,icon:'🚨',roll:r.roll_no,title:`Emergency leave for ${r.student_name} by ${r.requested_by_name||'staff'}`,sub:`“${r.reason}”`});
     }); }
   overdueLeaves().forEach(l=>{const st=l.students||{},f=byId(l.student_id),nm=st.name||f.name||'',rl=st.roll_no||f.roll_no||'';
@@ -5806,7 +5861,7 @@ function refreshBellBadge(){   // direct DOM write: never calls update() (safe w
 }
 async function openAlerts(){
   state.modal={type:'alerts'};state.alertResolving=null;state.alertShowResolved=false;update();
-  await Promise.allSettled([loadAlertResolutions(),loadGateAlerts(),(state.user.role==='gatekeeper'||state.user.role==='viewer')?Promise.resolve():loadFeeRequests(),(state.user.role==='gatekeeper'||state.user.role==='viewer')?Promise.resolve():loadLeaveExtra()]);
+  await Promise.allSettled([loadSeenSrv(),loadAlertResolutions(),loadGateAlerts(),(state.user.role==='gatekeeper'||state.user.role==='viewer')?Promise.resolve():loadFeeRequests(),(state.user.role==='gatekeeper'||state.user.role==='viewer')?Promise.resolve():loadLeaveExtra()]);
   if(state.modal&&state.modal.type==='alerts'&&!state.alertResolving) update();
   refreshBellBadge();
 }
@@ -7270,6 +7325,44 @@ async function applyConvAll(){
   try{ await loadStudents(); await loadMonthPay(); }catch(e){}
   update(); toast(`${done} moved to Monthly${failed.length?`, ${failed.length} failed (${failed.slice(0,5).join(', ')})`:''}.`,failed.length?'error':'success');
 }
+/* ===== Monthly → One-time: when a monthly student's total paid reaches the admin's limit ===== */
+function switchPlan(){
+  const L=Number(state.switchPaidLimit)||0; if(!L) return [];
+  return (state.students||[]).filter(x=>!x.archived&&x.fee_mode==='monthly'&&(Number(x.fee_paid)||0)>=L).map(st=>{ const b=state.batches.find(b=>b.id===st.batch_id)||{}, paid=Number(st.fee_paid)||0, np=Number(b.onetime_fee_amount)||0; return {st,paid,b,newPrice:np,owes:Math.max(0,np-paid)}; });
+}
+async function saveSwitchLimit(){
+  if(state.user.role!=='admin') return; const v=Math.max(0,parseInt(document.getElementById('switch-limit-in')?.value,10)||0);
+  try{ if(v) await sbUpsert('app_settings',{key:'switch_paid_limit',value:String(v)},'key'); else await sbDelete('app_settings','?key=eq.switch_paid_limit');
+    state.switchPaidLimit=v; update(); toast(v?`Limit saved: ${fmtMoney(v)}.`:'Limit turned off.','success'); }catch(e){ toast(e.message,'error'); }
+}
+function switchCardHTML(){
+  const L=Number(state.switchPaidLimit)||0, list=switchPlan();
+  return `<div style="margin-top:12px;padding:12px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">
+    <b>Monthly → One-time limit</b>
+    <div class="muted" style="font-size:12.5px;margin:4px 0 8px;">When a monthly student's <b>total paid</b> reaches this amount, they are listed here and you can switch them to One-time. The price becomes the <b>batch's One-time fee</b>; what they already paid is kept, so the balance is that fee minus paid (e.g. paid ₹22,000, One-time fee ₹26,000 → dues ₹4,000). Nothing changes by itself.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><span>₹</span><input type="number" id="switch-limit-in" min="0" step="100" style="width:130px;" class="search-input" value="${L||''}" placeholder="e.g. 20000" /><button class="btn btn-secondary btn-sm" onclick="saveSwitchLimit()">Save limit</button></div>
+    ${L?(list.length?`<div style="margin-top:10px;"><b>${list.length} student${list.length===1?'':'s'} reached ${fmtMoney(L)}</b>
+      <div style="overflow-x:auto;"><table class="table"><thead><tr><th>Student</th><th>Paid</th><th>One-time fee</th><th>Will owe</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${esc(x.st.name)} <span class="mono muted">${esc(x.st.roll_no)}</span><div class="muted" style="font-size:11.5px;">${esc(x.b.short_code||x.b.name||'')}</div></td><td>${fmtMoney(x.paid)}</td><td>${x.newPrice?fmtMoney(x.newPrice):'<span class="text-due">not set</span>'}</td><td><b class="${x.owes?'text-due':''}">${fmtMoney(x.owes)}</b></td><td>${x.newPrice?`<button class="btn btn-primary btn-sm" onclick="switchOne('${escAttr(x.st.id)}')">→ One-time</button>`:'<span class="muted" style="font-size:11.5px;">Set the batch One-time fee first</span>'}</td></tr>`).join('')}</tbody></table></div>
+      ${list.some(x=>x.newPrice)?`<button class="btn btn-primary btn-sm" id="switch-go" style="margin-top:6px;" onclick="switchAll()">Switch all ${list.filter(x=>x.newPrice).length} to One-time</button>`:''}</div>`:`<div class="muted" style="margin-top:8px;font-size:12.5px;">✓ No monthly student has reached ${fmtMoney(L)} yet.</div>`):''}
+  </div>`;
+}
+async function _switchApply(x){
+  const r=await sbUpdate('students',`?id=eq.${encodeURIComponent(x.st.id)}`,{fee_mode:'onetime',fee_total:x.newPrice});
+  if(!Array.isArray(r)||!r.length) throw new Error('not saved');
+}
+function switchOne(id){
+  if(state.user.role!=='admin') return; const x=switchPlan().find(v=>v.st.id===id); if(!x||!x.newPrice) return;
+  confirmAction(`Switch ${x.st.name} (${x.st.roll_no}) to One-time?\nPaid ${fmtMoney(x.paid)} · One-time fee ${fmtMoney(x.newPrice)} → will owe ${fmtMoney(x.owes)}.`,async()=>{
+    try{ await _switchApply(x); await loadStudents(); await loadMonthPay(); update(); toast(`${x.st.name} is now One-time.`,'success'); }catch(e){ toast('Could not save: '+e.message,'error'); } });
+}
+function switchAll(){
+  if(state.user.role!=='admin') return; const list=switchPlan().filter(x=>x.newPrice); if(!list.length) return;
+  confirmAction(`Switch ${list.length} students to One-time?\nEach gets their batch's One-time fee as the price; what they paid is kept (balance = fee − paid).`,async()=>{
+    const btn=document.getElementById('switch-go'); if(btn) btn.disabled=true; let done=0; const failed=[];
+    for(let i=0;i<list.length;i++){ if(btn) btn.textContent=`Switching ${i+1} of ${list.length}…`; try{ await _switchApply(list[i]); done++; }catch(e){ failed.push(list[i].st.roll_no); } }
+    try{ await loadStudents(); await loadMonthPay(); }catch(e){}
+    update(); toast(`${done} switched to One-time${failed.length?`, ${failed.length} failed (${failed.slice(0,5).join(', ')})`:''}.`,failed.length?'error':'success'); });
+}
 async function loadFeeSettingDates(){
   try{
     const rows = await sbSelect('app_settings', '?key=in.(monthly_due_date,onetime_conversion_deadline)&select=key,value');
@@ -7277,6 +7370,7 @@ async function loadFeeSettingDates(){
     state.monthlyDueDate = map.monthly_due_date || null;
     state.onetimeConversionDeadline = map.onetime_conversion_deadline || null;
   }catch(e){ state.monthlyDueDate=null; state.onetimeConversionDeadline=null; }
+  try{ const r=await sbSelect('app_settings','?key=eq.switch_paid_limit&select=value&limit=1'); const v=r&&r[0]&&Number(r[0].value); state.switchPaidLimit=(Number.isFinite(v)&&v>0)?v:0; }catch(e){ state.switchPaidLimit=0; }
 }
 async function saveFeeSettingDates(){
   const dueDate = document.getElementById('monthly-due-date-input').value || null;
@@ -7664,6 +7758,7 @@ function renderStaffTab(){
     </div>
     <button class="btn btn-secondary" style="margin-top:12px;" onclick="saveFeeSettingDates()">Save dates</button>
     ${oneTimePastDueCardHTML()}
+    ${switchCardHTML()}
   </div>
   <div class="card no-pad"><table class="table"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Permissions (accountants only)</th><th>Batch access</th><th>Status</th><th></th></tr></thead>
     <tbody>${state.accounts.map(renderAccountRow).join('')}</tbody></table></div>`;
@@ -7855,6 +7950,7 @@ function renderAccountantShell(){
       if(canDo('manage_books'))t.push(['books','Books']);
       if(canDo('edit_student'))t.push(['complaints','Complain']);
       if(canDo('edit_student'))t.push(['lockers','Lockers']);
+      if(canDo('edit_student'))t.push(['icards','I-cards']);
       if(canDo('edit_student'))t.push(['missing','Missing']);
       t.push(['myactivity','My activity']);
       const btn=x=>`<button class="tab-btn ${state.accTab===x[0]?'active':''}" onclick="setAccTab('${x[0]}')">${x[1]}</button>`;
@@ -7870,6 +7966,7 @@ function renderAccountantShell(){
       state.accTab==='leaves'?renderLeavesTab():
       (state.accTab==='complaints'&&canDo('edit_student'))?renderComplaintsTab():
       (state.accTab==='lockers'&&canDo('edit_student'))?renderLockersTab():
+      (state.accTab==='icards'&&canDo('edit_student'))?renderICardsTab():
       (state.accTab==='missing'&&canDo('edit_student'))?renderMissingTab():
       state.accTab==='rooms'?renderRoomsTab():
       (state.accTab==='dues'&&canDo('view_dues'))?renderDuesTab():
