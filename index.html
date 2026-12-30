@@ -520,26 +520,26 @@ a{color:var(--primary);}
 .idp-sheet{display:contents;}
 .idp-face{width:50.8mm;min-width:50.8mm;height:88.9mm;box-sizing:border-box;border:.3mm solid #0F172A;border-radius:3mm;overflow:hidden;background:#fff;color:#111827;font-family:var(--font-body);position:relative;display:flex;flex-direction:column;--c:#0E6B43;--cl:#E6F5EC;--cd:#08492E;}
 .idp-face.idp-month{--c:#C2410C;--cl:#FFF0E3;--cd:#8A2C06;}
-.idp-top{background:var(--c);color:#fff;display:flex;align-items:center;gap:1.6mm;padding:1.4mm 1.8mm;box-sizing:border-box;border-bottom:.8mm solid var(--cd);flex:none;}
+.idp-top{background:var(--c);color:#fff;display:flex;align-items:center;gap:1.6mm;padding:1.2mm 1.8mm;box-sizing:border-box;border-bottom:.8mm solid var(--cd);flex:none;}
 .idp-logo{width:8mm;height:8mm;border-radius:50%;background:#fff;color:var(--c);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:8px;font-weight:800;flex:none;}
 .idp-logo img{width:100%;height:100%;object-fit:contain;}
 .idp-hb{min-width:0;flex:1;}
 .idp-title{font-size:3.5mm;font-weight:800;line-height:1.1;}
-.idp-sub{font-size:1.85mm;opacity:.95;line-height:1.2;margin-top:.3mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.idp-ph{font-size:2.9mm;font-weight:800;opacity:1;letter-spacing:.02em;margin-top:.5mm;}
-.idp-body{flex:1;display:flex;flex-direction:column;padding:1.5mm 2mm 0;min-height:0;}
+.idp-sub{font-size:1.9mm;opacity:.96;line-height:1.2;margin-top:.3mm;white-space:normal;overflow-wrap:anywhere;}
+.idp-ph{display:inline-block;font-size:2.8mm;font-weight:800;letter-spacing:.02em;margin-top:.7mm;background:rgba(255,255,255,.2);border-radius:1mm;padding:.1mm 1.4mm;}
+.idp-body{flex:1;display:flex;flex-direction:column;padding:1.4mm 2mm 0;min-height:0;}
 .idp-row1{display:flex;gap:2mm;align-items:flex-start;flex:none;}
-.idp-photo{width:17mm;height:20.5mm;border-radius:1.4mm;border:.7mm solid var(--c);background:#E8EEF8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;font-size:7mm;color:#24324A;flex:none;}
+.idp-photo{width:16.5mm;height:19.5mm;border-radius:1.4mm;border:.7mm solid var(--c);background:#E8EEF8;display:flex;align-items:center;justify-content:center;overflow:hidden;font-weight:800;font-size:7mm;color:#24324A;flex:none;}
 .idp-photo img{width:100%;height:100%;object-fit:cover;display:block;}
-.idp-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:1mm;}
-.idp-name{font-size:3.4mm;font-weight:800;line-height:1.1;max-height:11.2mm;overflow:hidden;word-break:break-word;}
+.idp-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:.7mm;}
+.idp-name{font-size:3.3mm;font-weight:800;line-height:1.08;max-height:10.7mm;overflow:hidden;word-break:break-word;}
 .idp-roll{align-self:flex-start;background:var(--c);color:#fff;font-weight:800;font-size:4.2mm;letter-spacing:.04em;border-radius:1.2mm;padding:.2mm 2.4mm;line-height:1.2;}
 .idp-meta{font-size:2.4mm;line-height:1.2;color:#1f2937;overflow:hidden;max-height:7.4mm;}
 .idp-meta b{color:var(--cd);}
-.idp-fam{margin-top:1mm;border-top:.3mm solid var(--c);padding-top:.8mm;font-size:2.5mm;line-height:1.25;flex:none;}
+.idp-fam{margin-top:1.2mm;background:var(--cl);border-left:.9mm solid var(--c);border-radius:1.2mm;padding:.8mm 1.3mm;font-size:2.4mm;line-height:1.25;flex:none;}
 .idp-fam div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .idp-fam span{color:var(--cd);font-weight:800;}
-.idp-qr{margin:auto;width:32mm;height:32mm;box-sizing:border-box;background:#fff;padding:1.8mm;border:.35mm solid var(--c);border-radius:1.2mm;flex:none;}
+.idp-qr{margin:auto;width:29.5mm;height:29.5mm;box-sizing:border-box;background:#fff;padding:1.8mm;border:.35mm solid var(--c);border-radius:1.2mm;flex:none;}
 .idp-qr canvas,.idp-qr img{display:block;width:100%!important;height:100%!important;image-rendering:pixelated;}
 .idp-foot.idp-bar{height:2.4mm;background:var(--c);flex:none;}
 .id-print-grid-p{display:grid;grid-template-columns:repeat(3,50.8mm);grid-template-rows:repeat(3,88.9mm);column-gap:5mm;row-gap:4mm;justify-content:center;align-content:start;}
@@ -666,6 +666,7 @@ button.ver-badge{cursor:pointer;}
 <div id="quick-scan-root"></div>
 
 <script>
+
 const HARDCODED_SUPABASE_URL = 'https://dthsknsixkyyrkvfvtzi.supabase.co';
 const HARDCODED_SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImR0aHNrbnNpeGt5eXJrdmZ2dHppIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODIyNjUyMDcsImV4cCI6MjA5Nzg0MTIwN30.gPmmlpdlxVc-FI7FrcBmkEPCE-ASS6-2Y-9_Q3mPpYA';
 const ID_CARD_HINDI_TITLE = 'विद्या ग्राम छात्रावास';
@@ -1395,7 +1396,7 @@ function toast(message, kind){
 function renderToast(){ return ''; } // toasts now render via a persistent container outside #app — see toast()
 function closeModal(){ state.modal=null; update(); }
 document.addEventListener('keydown', (e)=>{ if (e.key==='Escape' && state.modal) closeModal(); });
-function confirmAction(message, callback){ pendingConfirmCallback=callback; state.modal={type:'confirm',message}; update(); }
+function confirmAction(message, callback, yesLabel, noLabel){ pendingConfirmCallback=callback; state.modal={type:'confirm',message,yes:yesLabel,no:noLabel}; update(); }
 function openRowDetail(title, fields, actionsHtml){ state.modal = { type:'rowDetail', title, fields, actionsHtml: actionsHtml||'' }; update(); }
 function rowDetailModalHTML(m){
   return `<div class="modal-overlay" onclick="if(event.target===this) closeModal()"><div class="modal">
@@ -1789,9 +1790,18 @@ function renderLockersTab(){
 function icOn(){ return !!(state.students&&state.students.length&&('icard_given_at' in state.students[0])); }
 function icChip(s){ return (s&&s.icard_given_at)?`<span class="chip" style="font-size:11px;padding:1px 8px;background:#ecfdf5;color:#047857;" title="I-card given ${esc(fmtDateOnly(localDateStr(new Date(s.icard_given_at))))}${s.icard_given_by?' by '+esc(s.icard_given_by):''}">🪪 I-card ✓</span>`:''; }
 function icCanEdit(){ return state.user&&(state.user.role==='admin'||canDo('edit_student')); }
-async function icSet(ids,given){
+async function icSet(ids,given,skipDues){
   if(!icCanEdit()){ toast('You do not have permission.','error'); return; }
   ids=[].concat(ids).filter(Boolean); if(!ids.length) return;
+  if(given&&!skipDues){   // one-time students who still owe money: ask before handing over the I-card
+    const owing=ids.map(id=>(state.students||[]).find(z=>z.id===id)).filter(x=>x&&x.fee_mode!=='monthly').map(x=>({x,due:feeBalance(x)})).filter(o=>o.due>=1);
+    if(owing.length){
+      const msg=owing.length===1?`${owing[0].x.name} (${owing[0].x.roll_no}) is a One-time student and still has ${fmtMoney(owing[0].due)} dues.\n\nDo you still want to give the I-card?`
+        :`${owing.length} One-time student${owing.length>1?'s':''} still have dues:\n`+owing.slice(0,6).map(o=>`• ${o.x.name} (${o.x.roll_no}) — ${fmtMoney(o.due)}`).join('\n')+(owing.length>6?`\n…and ${owing.length-6} more`:'')+`\n\nDo you still want to give the I-card${ids.length>1?'s':''}?`;
+      confirmAction(msg,()=>icSet(ids,true,true),'Yes, give','No');
+      return;
+    }
+  }
   try{
     const r=await sbUpdate('students',`?id=in.(${ids.map(encodeURIComponent).join(',')})`,{icard_given_at:given?new Date().toISOString():null});
     if(!r||!r.length) throw new Error('Not saved — you may not have permission.');
@@ -4760,7 +4770,7 @@ function idpFaceHTML(s){
       <div class="idp-row1"><div id="printphoto-${safeRoll}" class="idp-photo" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
         <div class="idp-id"><div class="idp-name">${esc(s.name||'—')}</div><div class="idp-roll">${esc(s.roll_no||'—')}</div>
           <div class="idp-meta">${esc(studentBatchText(s))}${room}</div></div></div>
-      <div class="idp-fam"><div><span>Father:</span> ${esc(s.father_name||'—')}</div><div><span>Mother:</span> ${esc(s.mother_name||'—')}</div><div><span>District:</span> <b>${esc(s.addr_district||'—')}</b></div><div><span>Gender:</span> ${esc(idpGender(s))}</div><div><span>Parent ☎</span> <b>${esc(idpParentPhone(s)||'—')}</b></div></div>
+      <div class="idp-fam"><div><span>Father:</span> ${esc(s.father_name||'—')}</div><div><span>Mother:</span> ${esc(s.mother_name||'—')}</div><div><span>District:</span> <b>${esc(s.addr_district||'—')}</b></div><div><span>Parent ☎</span> <b>${esc(idpParentPhone(s)||'—')}</b></div></div>
       <div id="printqr-${safeRoll}" class="idp-qr"></div></div>
     <div class="idp-foot idp-bar"></div></div>`;
 }
@@ -8525,7 +8535,7 @@ function renderModal(){
     case 'tempGuest': return tempGuestFormHTML();
     case 'tempList': return tempListModalHTML();
     case 'changepw': return changePasswordModalHTML();
-    case 'confirm': return `<div class="modal-overlay"><div class="modal modal-sm"><p>${esc(state.modal.message)}</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">Cancel</button><button class="btn btn-danger" onclick="runConfirmedAction()">Confirm</button></div></div></div>`;
+    case 'confirm': return `<div class="modal-overlay"><div class="modal modal-sm"><p style="white-space:pre-wrap;">${esc(state.modal.message)}</p><div class="modal-actions"><button class="btn btn-ghost" onclick="closeModal()">${esc(state.modal.no||'Cancel')}</button><button class="btn ${state.modal.yes?'btn-primary':'btn-danger'}" onclick="runConfirmedAction()">${esc(state.modal.yes||'Confirm')}</button></div></div></div>`;
     default: return '';
   }
 }
