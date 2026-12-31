@@ -706,14 +706,23 @@ let assignmentSessionCount = 0;
    ============================================================ */
 const hasClaudeStorage = (typeof window.storage !== 'undefined' && window.storage !== null);
 function getOrCreateDeviceId(){
-  try{
-    let id = localStorage.getItem('hostel-device-id');
-    if (!id){
-      id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('dev-'+Date.now()+'-'+Math.random().toString(36).slice(2));
-      localStorage.setItem('hostel-device-id', id);
-    }
-    return id;
-  }catch(e){ return 'dev-fallback-'+Date.now(); } // e.g. private browsing blocking localStorage — falls back to a session-only id, meaning this one session will need approval again next time, but nothing breaks
+  /* The device code is kept in THREE places (localStorage, a long-life cookie, sessionStorage). If the browser wipes one
+     (storage cleaners, "clear on exit", low-memory phones), the others bring it back — so an approved phone stays approved. */
+  const KEY='hostel-device-id';
+  const rd=()=>{ let a=null,b=null,c=null;
+    try{ a=localStorage.getItem(KEY); }catch(e){}
+    try{ const m=document.cookie.match(/(?:^|;\s*)hostel_dev=([^;]+)/); b=m?decodeURIComponent(m[1]):null; }catch(e){}
+    try{ c=sessionStorage.getItem(KEY); }catch(e){}
+    return a||b||c||null; };
+  const wr=(id)=>{
+    try{ localStorage.setItem(KEY,id); }catch(e){}
+    try{ document.cookie='hostel_dev='+encodeURIComponent(id)+'; max-age=63072000; path=/; SameSite=Lax'+(location.protocol==='https:'?'; Secure':''); }catch(e){}
+    try{ sessionStorage.setItem(KEY,id); }catch(e){} };
+  let id=rd();
+  if(!id) id=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():('dev-'+Date.now()+'-'+Math.random().toString(36).slice(2));
+  wr(id);   // re-write everywhere every time, so a copy that was wiped is restored
+  try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}   // ask the browser not to auto-clear this site's data
+  return id;
 }
 const DEVICE_ID = getOrCreateDeviceId();
 async function storageGet(key, shared){
@@ -929,7 +938,7 @@ function parseContacts(raw){
 function contactIconLabel(rawLabel){
   const label = (rawLabel||'').trim();
   const l = label.toLowerCase();
-  if (l.includes('student') || l.includes('self')) return '📱 ' + (label||'Student');
+  if (isOwnLabel(label)) return '📱 ' + (label||'Student');
   if (l.includes('guardian') || l.includes('parent') || l.includes('father') || l.includes('mother')) return '👤 ' + (label||'Guardian');
   return '👤 ' + (label || 'Contact');
 }
@@ -1221,25 +1230,38 @@ function syncOfflineBar(){
   else if(!off&&b) b.remove();
 }
 window.addEventListener('online',syncOfflineBar); window.addEventListener('offline',syncOfflineBar);
-function render(){
-  const app = document.getElementById('app'); if (!app) return;
-  if (state.view==='loading') app.innerHTML = renderLoading();
-  else if (state.view==='setup') app.innerHTML = renderSetup();
-  else if (state.view==='login') app.innerHTML = renderLogin();
-  else if (state.view==='waiting-approval') app.innerHTML = renderWaitingApproval();
+const SCROLL_SEL='.main,.modal,.dues-list,.batch-checklist,.att-split-body,.book-eligible-list,.qs-sheet,.table-wrap,.nav-extra,.acc-extra';
+function scrollSig(){ const m=state.modal; return [state.view,state.adminTab,state.accTab,state.gateTab,state.viewerTab,m&&m.type,m&&m.student&&m.student.id,state.selectedBatchId,state.studentsView].join('|'); }
+function render(quiet){
+  const app = document.getElementById('app'); if (!app) return false;
+  let html='';
+  if (state.view==='loading') html = renderLoading();
+  else if (state.view==='setup') html = renderSetup();
+  else if (state.view==='login') html = renderLogin();
+  else if (state.view==='waiting-approval') html = renderWaitingApproval();
   else if (state.view==='app'){
-    if (state.user.role==='admin') app.innerHTML = renderAdminShell();
-    else if (state.user.role==='gatekeeper') app.innerHTML = renderGateShell();
-    else if (state.user.role==='viewer') app.innerHTML = renderViewerShell();
-    else app.innerHTML = renderAccountantShell();
+    if (state.user.role==='admin') html = renderAdminShell();
+    else if (state.user.role==='gatekeeper') html = renderGateShell();
+    else if (state.user.role==='viewer') html = renderViewerShell();
+    else html = renderAccountantShell();
   }
+  const sig=scrollSig();
+  // Background refreshes (auto-sync, polls) that produce the very same screen change nothing at all → no flicker, no lost scroll/typing.
+  if (quiet && app.__html===html && app.__sig===sig && app.childNodes.length) return false;
+  // Keep the scroll position of the page body, modals and lists across a re-render of the SAME screen.
+  let saved=null;
+  if (app.__sig===sig){ saved=[...app.querySelectorAll(SCROLL_SEL)].map(e=>e.scrollTop); }
+  app.innerHTML = html; app.__html=html; app.__sig=sig;
+  if (saved){ const els=app.querySelectorAll(SCROLL_SEL); if(els.length===saved.length) els.forEach((e,i)=>{ if(saved[i]) e.scrollTop=saved[i]; }); }
+  return true;
 }
-function update(){
+function updateQuiet(){ update(true); }
+function update(quiet){
   const active = document.activeElement;
   const activeId = active && active.id;
   const selStart = active && typeof active.selectionStart==='number' ? active.selectionStart : null;
   const selEnd = active && typeof active.selectionEnd==='number' ? active.selectionEnd : null;
-  render();
+  if (render(quiet)===false) return;   // identical screen → nothing to repaint
   syncQuickScan();
   if (activeId){ const el=document.getElementById(activeId); if (el){ el.focus(); if (selStart!==null && el.setSelectionRange){ try{ el.setSelectionRange(selStart,selEnd); }catch(e){} } } }
   runPostRenderEffects();
@@ -1407,6 +1429,15 @@ function rowDetailModalHTML(m){
   </div></div>`;
 }
 function runConfirmedAction(){ const cb=pendingConfirmCallback; pendingConfirmCallback=null; state.modal=null; update(); if (cb) cb(); }
+/* Yes/No question drawn ABOVE the open form (outside #app) so typed text, photo and Aadhaar files are never lost. */
+function confirmKeep(message, yesCb, yesLabel, noLabel){
+  const old=document.getElementById('keep-confirm'); if(old) old.remove();
+  const d=document.createElement('div'); d.id='keep-confirm'; d.className='modal-overlay'; d.style.zIndex=99999;
+  d.innerHTML=`<div class="modal modal-sm"><p style="white-space:pre-wrap;">${esc(message)}</p><div class="modal-actions"><button type="button" class="btn btn-ghost" id="kc-no">${esc(noLabel||'No, go back')}</button><button type="button" class="btn btn-primary" id="kc-yes">${esc(yesLabel||'Yes, save')}</button></div></div>`;
+  document.body.appendChild(d);
+  d.querySelector('#kc-no').onclick=()=>d.remove();
+  d.querySelector('#kc-yes').onclick=()=>{ d.remove(); yesCb(); };
+}
 function openPhotoLightbox(el){
   const img = el && el.querySelector ? el.querySelector('img') : null;
   if (!img) return;
@@ -1464,6 +1495,7 @@ function renderWaitingApproval(){
     <div class="brand brand-center"><div class="brand-mark">H</div><div class="brand-text">Vidya Gram Hostel</div></div>
     <h3>Waiting for approval</h3>
     <p class="muted">Device approval pending.</p>
+    <p class="muted" style="font-size:12px;">Device code: <b class="mono">${esc(String(DEVICE_ID).slice(0,8))}</b></p>
     <button class="btn btn-ghost" onclick="cancelApprovalWait()">Cancel</button>
   </div></div>`;
 }
@@ -2339,7 +2371,7 @@ async function runAutoSync(force){
     lastSyncAt=Date.now();
     if (state.adminTab==='books' && state.bookCampaigns) void applyAllBookRules(); // new payments may now satisfy a book's payment rule
     // Re-render only when safe: never while the user is typing inside a form modal.
-    if (!userIsTyping() && !(state.modal && state.modal.type!=='profile' && state.modal.type!=='studentProfile')) update();
+    if (!userIsTyping() && !(state.modal && state.modal.type!=='profile' && state.modal.type!=='studentProfile')) updateQuiet();
   }catch(e){ /* silent — next tick retries */ }
   finally{ syncBusy=false; }
 }
@@ -2395,7 +2427,8 @@ async function saveStudentMemberships(studentId, selectedIds, originalPrimary){
   if(originalPrimary) target.add(originalPrimary);
   const existing=new Set((state.batchMemberships||[]).filter(m=>m.student_id===studentId).map(m=>m.batch_id));
   for(const id of target){ if(!existing.has(id)) await sbRequest('/student_batches?on_conflict=student_id,batch_id',{method:'POST',body:{student_id:studentId,batch_id:id},headers:{Prefer:'resolution=ignore-duplicates,return=minimal'}}); }
-  for(const id of existing){ if(!target.has(id)) await sbDelete('student_batches', `?student_id=eq.${encodeURIComponent(studentId)}&batch_id=eq.${encodeURIComponent(id)}`); }
+  const mine=state.user&&state.user.role!=='admin'?new Set(userBatchIds()):null;   // staff only manage batches they can see — never drop a batch hidden from them
+  for(const id of existing){ if(!target.has(id)&&(!mine||mine.has(id))) await sbDelete('student_batches', `?student_id=eq.${encodeURIComponent(studentId)}&batch_id=eq.${encodeURIComponent(id)}`); }
   await loadStudentBatchMemberships();
 }
 
@@ -2698,15 +2731,24 @@ function renderRoomsTab(){
    MISSING INFO — computed from students already in memory; no new data, no SQL.
    ============================================================ */
 const MISS_FIELDS=[
-  ['phone','Phone number'],['guardian','Guardian number'],['address','Address'],
+  ['phone','Phone number'],['guardian','Guardian number'],['guardian_bad','Guardian number too short (under 10 digits)'],['address','Address'],
   ['father','Father name'],['mother','Mother name'],['room','Room'],['gender','Gender'],['photo','Photo']
 ];
 function validPhone(v){ return String(v||'').replace(/\D/g,'').length>=10; }
+/* ONE rule for "whose number is this" — used by Missing info, call buttons, I-card, book lists.
+   A label like "Student's father" / "Student guardian" is a GUARDIAN; only plain Student/Self/Own labels are the student. */
+function isOwnLabel(l){ l=String(l||'').toLowerCase(); if(/father|mother|guardian|parent|papa|mummy|mom\b|dad\b|brother|sister|uncle|aunt|relative|emergency|local|home|family/.test(l)) return false; return /student|self|own|mine|\bstu\b/.test(l); }
+function contactSplit(st){
+  const cs=parseContacts(st&&st.contacts).filter(c=>validPhone(c.phone));
+  let stu=cs.filter(c=>isOwnLabel(c.label)), g=cs.filter(c=>!isOwnLabel(c.label));
+  if(!g.length&&stu.length>1){ const first=String(stu[0].phone).replace(/\D/g,'').slice(-10); const o=stu.find(c=>String(c.phone).replace(/\D/g,'').slice(-10)!==first); if(o){ g=[o]; stu=stu.filter(c=>c!==o); } }   // two numbers both labelled "Student" → the second is the guardian
+  return {stu,g,all:cs};
+}
 function missingOf(s){
   const out=[]; const cs=parseContacts(s.contacts).filter(c=>validPhone(c.phone));
-  const isStu=c=>/student|self/i.test(c.label||'');
+  const sp=contactSplit(s);
   if(!cs.length) out.push('phone');
-  if(!cs.some(c=>!isStu(c))) out.push('guardian');
+  if(!sp.g.length){ const raw=parseContacts(s.contacts).filter(c=>!isOwnLabel(c.label)&&String(c.phone||'').replace(/\D/g,'').length>0); out.push(raw.length?'guardian_bad':'guardian'); }
   if(!(s.addr_village_town||s.addr_po||s.addr_ps||s.addr_district||s.addr_state||s.addr_pin||String(s.address||'').trim())) out.push('address');
   if(!String(s.father_name||'').trim()) out.push('father');
   if(!String(s.mother_name||'').trim()) out.push('mother');
@@ -2783,8 +2825,7 @@ function vgMsg(kind,st,o){
 }
 function phoneNum(ph){ ph=String(ph||'').replace(/\D/g,''); return ph.length===10?'91'+ph:ph; }
 function studentPhone(st){
-  const cs=parseContacts(st&&st.contacts).filter(c=>validPhone(c.phone));
-  const c=cs.find(c=>/student|self/i.test(c.label||'')); return c?String(c.phone).replace(/\D/g,''):'';
+  const c=contactSplit(st).stu[0]; return c?String(c.phone).replace(/\D/g,''):'';
 }
 /* icon-only call + normal SMS buttons. who: 'Student' | 'Guardian' | '' */
 function callSmsHTML(ph,msg,who){
@@ -2800,8 +2841,7 @@ function contactIconsHTML(st,msg,guardianOverride){
   return callSmsHTML(sp,ms,'Student')+callSmsHTML(gp,mg,'Guardian');
 }
 function guardianPhone(st){
-  const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone));
-  const g=cs.find(c=>!/student|self/i.test(c.label||''))||cs[0]; return g?String(g.phone).replace(/\D/g,''):'';
+  const sp=contactSplit(st); const g=sp.g[0]||sp.all[0]; return g?String(g.phone).replace(/\D/g,''):'';
 }
 function duesRows(){
   const q=(state.search||'').trim().toLowerCase(), min=Number(state.duesMin)||0;
@@ -3831,7 +3871,7 @@ async function _oldMarkRpc(studentId,c){ return sbRpc('mark_old_student',{p_stud
 async function saveOldMark(){
   const m=state.modal, c=await oldClaimFrom('om'); if(!c) return; const btn=document.getElementById('om-save'); if(btn) btn.disabled=true;
   try{ const r=await _oldMarkRpc(m.studentId,c);
-    if(m.afterOld){ await sbUpdate('students',`?id=eq.${encodeURIComponent(m.studentId)}`,m.afterOld); }
+    if(m.afterOld){ const _r=await sbUpdate('students',`?id=eq.${encodeURIComponent(m.studentId)}`,m.afterOld); if(!Array.isArray(_r)||!_r.length) toast('Marked as old student, but the follow-up change was not saved.','error'); }
     await loadStudents(); await loadMonthPay(); state.modal=null; update();
     toast(r&&r.review==='pending'?'Marked as old student — waiting for the admin to review.':'Marked as old student. Admission is now ₹0.','success');
   }catch(e){ if(btn) btn.disabled=false; toast(e.message+(/function|schema cache/i.test(e.message)?' (run migration-v44.sql)':''),'error'); }
@@ -4138,7 +4178,11 @@ async function submitStudentForm(){
   const feeTotal = Math.max(0, parseFloat(document.getElementById('f-feetotal').value) || 0);
   { const cw=document.getElementById('f-ctotal-wrap'); if(cw&&cw.style.display!=='none'){ const T=Number(document.getElementById('f-ctotal').value)||0, am=(Number(document.getElementById('f-adm')?.value)||0)+(Number(document.getElementById('f-mat')?.value)||0); if(T<am){ toast('The course total cannot be less than admission + material (₹'+am+').','error'); return; } } }
   const photoFile = document.getElementById('f-photo').files[0] || null;
-  const contacts = (state.modal.contacts||[]).filter(c=>c.phone && c.phone.trim()).map(c=>({ label: toTitleCase((c.label||'').trim()) || 'Contact', phone: c.phone.trim() }));
+  const _rawC=(state.modal.contacts||[]).filter(c=>c.phone && c.phone.trim());
+  { const badC=_rawC.find(c=>{ const d=String(c.phone).replace(/\D/g,''); return d.length<10||d.length>15||/[A-Za-z]/.test(c.phone); });
+    if(badC){ toast(`"${badC.phone.trim()}"${badC.label?' ('+badC.label.trim()+')':''} is not a valid phone number — it needs at least 10 digits.`,'error'); return; } }
+  // a blank label is never left as "Contact": 1st number = Student, 2nd = Guardian, others = Guardian 2, 3…
+  const contacts = _rawC.map((c,i)=>({ label: toTitleCase((c.label||'').trim()) || (i===0?'Student':i===1?'Guardian':'Guardian '+i), phone: c.phone.trim().replace(/\s+/g,' ') }));
   if(!rollNo || !name){ toast('Roll number and name are required.','error'); return; }
   if(!originalRollNo && !batchId){toast(readmit?'Choose the batch for the new term.':'Select a primary batch before registering the student.','error');document.getElementById('f-batch')?.focus();return;}
   if(state.user.role!=='admin' && (!batchId || (batchId!==state.modal.existing?.batch_id && !userBatchIds().includes(batchId)))){toast('Choose a primary batch you have access to.','error');return;}
@@ -4162,9 +4206,15 @@ async function submitStudentForm(){
     if(ss&&bb&&bb.sub_enabled&&feeMode==='monthly'){ if(!ss.value){ toast('Enter the date this student enrolled.','error'); return; } payload.sub_start=ss.value; } }
   if(lockerTouched&&(lockerCode||(state.modal.existing&&state.modal.existing.locker_code))) payload.locker_code=lockerCode;
   if(state._feeCols===true && document.getElementById('f-adm')){
-    const mo=feeMode==='monthly';
-    payload.admission_fee=mo?Math.max(0,Number(document.getElementById('f-adm').value)||0):0;
-    payload.material_fee=mo?Math.max(0,Number(document.getElementById('f-mat').value)||0):0;
+    const mo=feeMode==='monthly', ex0=(originalRollNo&&!readmit)?state.modal.existing:null;
+    const nAdm=mo?Math.max(0,Number(document.getElementById('f-adm').value)||0):0, nMat=mo?Math.max(0,Number(document.getElementById('f-mat').value)||0):0;
+    if(!ex0){ payload.admission_fee=nAdm; payload.material_fee=nMat; }
+    else{   // EDITING: leave admission/material alone unless the staff really changed them (a photo-only edit must never touch fees)
+      if(mo&&nAdm!==(Number(ex0.admission_fee)||0)){
+        if(state.user.role!=='admin'&&nAdm<(Number(ex0.admission_fee)||0)){ toast('Admission can only be reduced by the admin, or with the "Old student" option.','error'); return; }
+        payload.admission_fee=nAdm; }
+      if(mo&&nMat!==(Number(ex0.material_fee)||0)) payload.material_fee=nMat;
+    }
   }
   if(!originalRollNo && !readmit && document.getElementById('f-stay')?.value==='trial'){
     const tu=document.getElementById('f-trial-until')?.value||'';
@@ -4205,13 +4255,21 @@ async function submitStudentForm(){
   // Soft check: same name exists elsewhere — could be the same person re-entered, or just a coincidence
   const nameDup = state.students.find(s => s.name.trim().toLowerCase()===name.toLowerCase() && s.roll_no.toLowerCase()!==(originalRollNo||'').toLowerCase());
   if (nameDup){
-    confirmAction(`A student named "${name}" already exists — roll ${nameDup.roll_no}, room ${nameDup.room||'—'}. Continue adding this as a separate student?`, ()=> actuallySubmitStudent(args));
+    confirmKeep(`A student named "${name}" already exists — roll ${nameDup.roll_no}, room ${nameDup.room||'—'}. Continue adding this as a separate student?`, ()=> guardianThenSubmit(args,contacts));
     return;
   }
   const phoneNumbers=new Set(contacts.map(c=>String(c.phone||'').replace(/\D/g,'')).filter(x=>x.length>=7));
   const phoneDup=state.students.find(st=>st.roll_no.toLowerCase()!==(originalRollNo||'').toLowerCase() && parseContacts(st.contacts).some(c=>phoneNumbers.has(String(c.phone||'').replace(/\D/g,''))));
   if(phoneDup){
-    confirmAction(`A contact number is already used for ${phoneDup.name} (${phoneDup.roll_no}). Save this student anyway?`,()=>actuallySubmitStudent(args));return;
+    confirmKeep(`A contact number is already used for ${phoneDup.name} (${phoneDup.roll_no}). Save this student anyway?`,()=>guardianThenSubmit(args,contacts));return;
+  }
+  await guardianThenSubmit(args,contacts);
+}
+/* last gentle check: no guardian number → ask once (the student then shows under "Missing" until it is added) */
+async function guardianThenSubmit(args,contacts){
+  if(!contactSplit({contacts}).g.length){
+    confirmKeep('No guardian / parent number is entered.\n\nDo you want to save without it? (The student will stay in the "Missing" list until it is added.)',()=>actuallySubmitStudent(args),'Yes, save','No, add number');
+    return;
   }
   await actuallySubmitStudent(args);
 }
@@ -4416,7 +4474,8 @@ async function submitArchive(rollNo){
   try{
     const row = state.students.find(s=>s.roll_no.toLowerCase()===rollNo.toLowerCase());
     if (!row) throw new Error('Student not found.');
-    await sbUpdate('students', `?id=eq.${row.id}`, { archived:true, archived_reason: reason + (note?` — ${note}`:''), archived_at: new Date().toISOString(), archived_by: state.user.name });
+    const _ar=await sbUpdate('students', `?id=eq.${row.id}`, { archived:true, archived_reason: reason + (note?` — ${note}`:''), archived_at: new Date().toISOString(), archived_by: state.user.name });
+    if(!Array.isArray(_ar)||!_ar.length) throw new Error('NOT moved — your account is not allowed to archive this student.');
     await sbInsert('activity_log', { type:'student_archive', roll_no: rollNo, details:`${row.name} — ${reason}${note?': '+note:''}`, by_name: state.user.name });
     closeModal();
     toast('Moved to recycle bin.','success');
@@ -4460,9 +4519,8 @@ function openStudentProfile(rollNo){
   if (!s || !canViewStudent(s)){ toast('Student is not in the selected batch.','error'); return; }
   state.modal = { type:'profile', student:s, payments:[], leaveHistory:[], attendanceHistory:[] };
   update();
-  loadPaymentsFor(s.id).then(payments=>{ if (state.modal && state.modal.type==='profile' && state.modal.student.id===s.id){ state.modal.payments=payments; update(); } });
-  loadLeavesFor(s.id).then(lv=>{ if (state.modal && state.modal.type==='profile' && state.modal.student.id===s.id){ state.modal.leaveHistory=lv; update(); } });
-  loadAttendanceFor(s.id).then(att=>{ if (state.modal && state.modal.type==='profile' && state.modal.student.id===s.id){ state.modal.attendanceHistory=att; update(); } });
+  Promise.all([loadPaymentsFor(s.id),loadLeavesFor(s.id),loadAttendanceFor(s.id)]).then(([payments,lv,att])=>{   // ONE repaint instead of three (no flashing photo/QR)
+    if (state.modal && state.modal.type==='profile' && state.modal.student.id===s.id){ state.modal.payments=payments; state.modal.leaveHistory=lv; state.modal.attendanceHistory=att; updateQuiet(); } });
 }
 function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
   const due = feeBalance(s);
@@ -4494,7 +4552,7 @@ function profileModalHTML(s, payments, leaveHistory, attendanceHistory){
         <div class="profile-photo" id="profile-photo-holder" onclick="openPhotoLightbox(this)" style="background:${avatarColor(s.name)}">${esc(initials(s.name))}</div>
         <div>
           <div class="profile-name">${esc(s.name)}</div>
-          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)} ${icChip(s)}${icOn()&&icCanEdit()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();icSet('${escAttr(s.id)}',${s.icard_given_at?'false':'true'})">🪪 ${s.icard_given_at?'Undo I-card given':'Mark I-card given'}</button>`:''}${(state.user.role==='admin'||canDo('edit_student'))&&lockerOn()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();openLockerAssign('${escAttr(s.id)}','')">🔐 ${s.locker_code?'Change':'Assign locker'}</button>`:''}</div>
+          <div class="profile-roll">${esc(s.roll_no)}${verifySummaryBadge(s)} ${lockerChip(s)} ${icChip(s)}${icOn()&&!s.icard_given_at?' <span class="chip" style="font-size:11px;padding:1px 8px;background:#fff7ed;color:#c2410c;">🪪 I-card not given</span>':''}${(state.user.role==='admin'||canDo('edit_student'))&&lockerOn()?` <button class="btn btn-ghost btn-sm" style="padding:0 8px;" onclick="closeModal();openLockerAssign('${escAttr(s.id)}','')">🔐 ${s.locker_code?'Change':'Assign locker'}</button>`:''}</div>
           ${currentLeave ? `<span class="out-pill" style="margin-top:6px;">● ${currentLeave.status==='out'?'Out since '+fmtTime(currentLeave.out_at):'Permitted · token '+esc(currentLeave.token||'')}</span>` : ''}
         </div>
       </div>
@@ -4756,8 +4814,7 @@ function idpDue(s){ try{ const lg=monthLedger(s); return lg?lg.dueAmount:feeBala
 function idpIsMonthly(s){ return s.fee_mode==='monthly'||(idpDue(s)||0)>ID_GREEN_MAX_DUE; }   // true = ORANGE card: every monthly student, or dues above the green limit
 function idpGender(s){ return s.gender==='male'?'Male':s.gender==='female'?'Female':s.gender==='other'?'Other':'—'; }
 function idpParentPhone(s){   // the guardian/parent contact; else the first valid number that is not the student's own
-  const cs=parseContacts(s.contacts).filter(c=>validPhone(c.phone));
-  const par=cs.find(c=>/parent|guardian|father|mother|papa|mummy/i.test(c.label||''))||cs.find(c=>!/student/i.test(c.label||''));
+  const par=contactSplit(s).g[0];
   return par?String(par.phone).replace(/[^\d+]/g,''):'';
 }
 function idpFaceHTML(s){
@@ -4958,7 +5015,7 @@ async function parseAndImportCSV(){
     });
     if(batch)extraIds.add(batch.id);
     extraByRoll.set(rollNo.toLowerCase(),[...extraIds]);
-    const importedContacts=parseContactsField(getVal(parts,'contacts'));
+    const importedContacts=parseContactsField(getVal(parts,'contacts')).map((c,i)=>(c.label==='Contact'?Object.assign({},c,{label:i===0?'Student':i===1?'Guardian':'Guardian '+i}):c));
     if(importedContacts.some(c=>knownPhones.has(String(c.phone).replace(/\D/g,''))))sharedContacts++;
     importedContacts.forEach(c=>{const n=String(c.phone).replace(/\D/g,'');if(n.length>=7)knownPhones.add(n);});
     const cashAmt = Math.max(0,parseFloat(getVal(parts,'cashpaid'))||0);
@@ -6790,15 +6847,15 @@ function exportBookList(only){
   const lines=[head.join(',')].concat(rows.map(r=>{
     const st=state.students.find(x=>x.id===r.student_id)||{}; const c=(state.verifyCounts||{})[r.student_id];
     const tot=Number(st.fee_total)||0, paid=Number(st.fee_paid)||0;
-    const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone)); const isStu=c=>/student|self/i.test(c.label||'');
-    const sp=(cs.find(isStu)||{}).phone||'', gp=(cs.find(c=>!isStu(c))||{}).phone||'';
+    const _sp=contactSplit(st);
+    const sp=(_sp.stu[0]||{}).phone||'', gp=(_sp.g[0]||{}).phone||'';
     return [csvEscape(r.roll_no),csvEscape(r.name),csvTextCell(sp),csvTextCell(gp),csvEscape(r.room||''),r.given_at?'Given':'Pending',csvEscape(r.given_at?fmtTime(r.given_at):''),csvEscape(r.given_by_name||''),tot,paid,Math.max(0,tot-paid),c?`${c.v}/${c.t}`:''].join(',');
   }));
   downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}${only==='pending'?'-pending':''}.csv`,'text/csv');
 }
 function studentMobileOf(studentId){
-  const st=state.students.find(x=>x.id===studentId)||{}; const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone));
-  const c=cs.find(x=>/student|self/i.test(x.label||''))||cs[0]; return c?String(c.phone).replace(/\D/g,'').slice(-10):'';
+  const st=state.students.find(x=>x.id===studentId)||{}; const _sp=contactSplit(st);
+  const c=_sp.stu[0]||_sp.all[0]; return c?String(c.phone).replace(/\D/g,'').slice(-10):'';
 }
 /* Copy as two columns: Roll <tab> Number (students without a number say NO NUMBER). mode 'only' = numbers only. */
 function numberLines(rows,only){
@@ -6871,8 +6928,8 @@ async function copySelectedNumbers(mode){
 function exportSelectedBook(){
   const book=bookCampaignById(state.bookOpenId); const rows=bookSelPending(); if(!book||!rows.length)return;
   const lines=['RollNo,Name,StudentMobile,GuardianMobile,Room'].concat(rows.map(r=>{
-    const st=state.students.find(x=>x.id===r.student_id)||{}; const cs=parseContacts(st.contacts).filter(c=>validPhone(c.phone)); const isStu=c=>/student|self/i.test(c.label||'');
-    const sp=(cs.find(isStu)||{}).phone||'', gp=(cs.find(c=>!isStu(c))||{}).phone||'';
+    const st=state.students.find(x=>x.id===r.student_id)||{}; const _sp=contactSplit(st);
+    const sp=(_sp.stu[0]||{}).phone||'', gp=(_sp.g[0]||{}).phone||'';
     return [csvEscape(r.roll_no),csvEscape(r.name),csvTextCell(sp),csvTextCell(gp),csvEscape(r.room||'')].join(',');
   }));
   downloadTextFile(lines.join('\n'),`book-${(book.title||'list').replace(/[^a-z0-9]+/gi,'-')}-selected.csv`,'text/csv');
@@ -7921,7 +7978,7 @@ function renderDevicesTab(){
       return `<tr>
         <td data-label=""><span title="${isOnline?'Active now':'Not currently active'}" style="display:inline-block; width:9px; height:9px; border-radius:50%; background:${isOnline?'var(--green)':'var(--border)'};"></span></td>
         <td data-label="Staff">${esc(r.staff_name)} <span class="mono muted">${esc(r.staff_email||'')}</span></td>
-        <td data-label="Device" class="muted">${esc(friendlyDeviceLabel(r.device_info))}</td>
+        <td data-label="Device" class="muted">${esc(friendlyDeviceLabel(r.device_info))} <span class="mono" style="font-size:11px;opacity:.7;" title="Same code = same phone. A new code every day means that phone forgets its device code.">#${esc(String(r.device_id||'').slice(0,8))}</span></td>
         <td data-label="Status"><span class="badge badge-${r.status==='approved'?'student_restore':'student_archive'}">${esc(r.status)}</span></td>
         <td data-label="Requested" class="muted">${fmtTime(r.requested_at)}</td>
         <td data-label="Last active" class="muted">${r.last_seen_at? fmtTime(r.last_seen_at) : '—'}</td>
